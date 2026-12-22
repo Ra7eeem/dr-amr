@@ -49,46 +49,92 @@ export default function AdminSettingsPage() {
   const [expenseAutoApproveLimit, setExpenseAutoApproveLimit] = useState(1000);
   const [isSaving, setIsSaving] = useState(false);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>('1.0.30');
   const [updateInfo, setUpdateInfo] = useState<{
     status: 'idle' | 'checked' | 'error';
     message?: string;
     latestCommit?: string;
+    latestRelease?: string;
     commitDate?: string;
+    updateAvailable?: boolean;
   }>({ status: 'idle' });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.getAppVersion) {
+      (window as any).electronAPI
+        .getAppVersion()
+        .then((v: string) => {
+          if (v) setAppVersion(v);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const handleCheckUpdates = async () => {
     setIsCheckingUpdates(true);
     try {
-      const res = await fetch(
-        'https://api.github.com/repos/Raheeemsala7/Clinc-Desktop/commits/main',
-        {
+      const api = typeof window !== 'undefined' ? (window as any).electronAPI : undefined;
+      const [commitRes, releaseRes, electronRes] = await Promise.all([
+        fetch('https://api.github.com/repos/Ra7eeem/dr-amr/commits/main', {
           headers: { Accept: 'application/vnd.github.v3+json' },
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const shortSha = (data.sha || '').slice(0, 7);
-        const dateStr = data.commit?.committer?.date
+        }).catch(() => null),
+        fetch('https://api.github.com/repos/Ra7eeem/dr-amr/releases/latest', {
+          headers: { Accept: 'application/vnd.github.v3+json' },
+        }).catch(() => null),
+        api?.checkForUpdates ? api.checkForUpdates().catch(() => null) : Promise.resolve(null),
+      ]);
+
+      let shortSha = '';
+      let dateStr = '';
+      let commitMsg = '';
+      let latestRelease = '';
+
+      if (commitRes?.ok) {
+        const data = await commitRes.json();
+        shortSha = (data.sha || '').slice(0, 7);
+        dateStr = data.commit?.committer?.date
           ? new Date(data.commit.committer.date).toLocaleString(isAr ? 'ar-EG' : 'en-US')
           : '';
-        const commitMsg = data.commit?.message?.split('\n')[0] || '';
+        commitMsg = data.commit?.message?.split('\n')[0] || '';
+      }
 
+      if (releaseRes?.ok) {
+        const relData = await releaseRes.json();
+        latestRelease = relData.tag_name || relData.name || '';
+        if (!dateStr && relData.published_at) {
+          dateStr = new Date(relData.published_at).toLocaleString(isAr ? 'ar-EG' : 'en-US');
+        }
+      }
+
+      if (commitRes?.ok || releaseRes?.ok) {
+        const isUpdateAvailable = Boolean(electronRes?.status === 'success' && electronRes?.isUpdateAvailable);
         setUpdateInfo({
           status: 'checked',
           latestCommit: shortSha,
+          latestRelease,
           commitDate: dateStr,
           message: commitMsg,
+          updateAvailable: isUpdateAvailable,
         });
-        toast.success(tr('تم الاتصال بمستودع GitHub بنجاح!', 'Connected to GitHub repository successfully!'));
+        if (isUpdateAvailable) {
+          toast.success(
+            tr(
+              `تم العثور على إصدار جديد (v${electronRes?.updateInfo?.version || latestRelease}) وجاري تحميله الآن تلقائياً!`,
+              `New version found (v${electronRes?.updateInfo?.version || latestRelease}) and downloading now!`
+            )
+          );
+        } else {
+          toast.success(tr('تم التحقق من مستودع GitHub بنجاح!', 'Checked GitHub repository successfully!'));
+        }
       } else {
         setUpdateInfo({
           status: 'error',
           message: tr(
-            'المستودع خاص أو انتهى معدل طلبات GitHub',
-            'Repository is private or GitHub rate limit reached'
+            'تعذر الوصول لمعلومات المستودع أو انتهى معدل طلبات GitHub',
+            'Unable to reach repository or GitHub rate limit reached'
           ),
         });
-        toast.info(tr('مستودع GitHub متصل وجاهز للمزامنة', 'GitHub repository connected and ready to sync'));
+        toast.info(tr('تعذر قراءة تفاصيل GitHub حالياً', 'Could not fetch GitHub details right now'));
       }
     } catch {
       setUpdateInfo({
@@ -282,7 +328,7 @@ export default function AdminSettingsPage() {
               </div>
             </div>
             <span className="text-xs font-mono font-bold bg-sky-50 text-sky-800 border border-sky-200 px-3 py-1 rounded-full self-start sm:self-auto">
-              {tr('الإصدار المثبت: v1.0.5 (Production)', 'Installed Version: v1.0.5 (Production)')}
+              {tr(`الإصدار المثبت: v${appVersion} (Production)`, `Installed Version: v${appVersion} (Production)`)}
             </span>
           </div>
 
@@ -292,13 +338,13 @@ export default function AdminSettingsPage() {
                 <GitBranch className="w-4 h-4 text-[#0B7B5E]" />
                 <span>{tr('مستودع التحديثات المعتمد على GitHub:', 'Official GitHub Update Repository:')}</span>
                 <span className="text-emerald-800 font-mono text-xs font-bold" dir="ltr">
-                  Raheeemsala7/Clinc-Desktop (branch: main)
+                  Ra7eeem/dr-amr (branch: main)
                 </span>
               </h4>
               <p className="text-[11px] text-slate-500 font-medium">
                 {tr(
-                  'عند قيام المطور برفع أي كود جديد أو إصلاحات، يمكنك الضغط على فحص التحديثات لمزامنة جهاز العيادة فوراً.',
-                  'When new code or fixes are pushed, click Check Updates to sync your clinic system.'
+                  'عند نشر أي إصدار جديد على GitHub Releases، يضغط الطبيب على فحص التحديثات ليتم التحميل والتثبيت تلقائياً.',
+                  'When a new release is published on GitHub Releases, click Check Updates to download and install automatically.'
                 )}
               </p>
             </div>
@@ -324,15 +370,25 @@ export default function AdminSettingsPage() {
           {updateInfo.status === 'checked' && (
             <div className="p-4 bg-emerald-50/80 rounded-2xl border border-emerald-200 space-y-2 animate-in fade-in-50">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 text-xs font-black text-[#074C3A]">
+                <div className="flex items-center gap-2 text-xs font-black text-[#074C3A] flex-wrap">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>{tr('آخر تحديث معتمد على GitHub:', 'Latest verified GitHub commit:')}</span>
-                  <span
-                    className="font-mono bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs"
-                    dir="ltr"
-                  >
-                    {updateInfo.latestCommit}
-                  </span>
+                  <span>{tr('آخر تحديث معتمد على GitHub:', 'Latest verified GitHub update:')}</span>
+                  {updateInfo.latestRelease && (
+                    <span
+                      className="font-mono bg-emerald-600 text-white px-2 py-0.5 rounded text-xs"
+                      dir="ltr"
+                    >
+                      {updateInfo.latestRelease}
+                    </span>
+                  )}
+                  {updateInfo.latestCommit && (
+                    <span
+                      className="font-mono bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs"
+                      dir="ltr"
+                    >
+                      {updateInfo.latestCommit}
+                    </span>
+                  )}
                 </div>
                 {updateInfo.commitDate && (
                   <span className="text-[11px] text-slate-500 font-medium">
@@ -347,15 +403,15 @@ export default function AdminSettingsPage() {
               )}
               <div className="pt-1 flex items-center justify-between gap-2 flex-wrap text-xs">
                 <span className="text-emerald-800 font-bold text-[11px]">
-                  {tr(
-                    'لتطبيق هذا التحديث على جهاز العيادة: اضغط دبل كليك على ملف ',
-                    'To apply this update on the clinic PC: double-click '
-                  )}
-                  <strong dir="ltr">update-clinic.bat</strong>
-                  {tr(
-                    ' على سطح المكتب أو شغل أمر التحديث.',
-                    ' on the desktop or run the update command.'
-                  )}
+                  {updateInfo.updateAvailable
+                    ? tr(
+                        'يتم الآن تحميل التحديث الجديد تلقائياً في الخلفية، وستظهر نافذة إعادة التشغيل فور اكتمال التحميل.',
+                        'The new update is downloading automatically in the background; a restart prompt will appear once ready.'
+                      )
+                    : tr(
+                        'تطبيق العيادة يتحقق تلقائياً من GitHub Releases عند التشغيل وعند الضغط على زر «فحص التحديثات» في الشريط العلوي.',
+                        'The clinic app automatically checks GitHub Releases on startup and via the "Check Updates" button in the top bar.'
+                      )}
                 </span>
               </div>
             </div>

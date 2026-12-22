@@ -23,9 +23,11 @@ export interface IElectronAPI {
   activateLicense: (key: string) => Promise<any>;
   checkForUpdates: () => Promise<any>;
   installUpdateNow: () => Promise<void>;
-  onUpdateAvailable: (callback: (info: any) => void) => void;
-  onUpdateProgress: (callback: (pct: number) => void) => void;
-  onUpdateDownloaded: (callback: (info: any) => void) => void;
+  onUpdateAvailable: (callback: (info: any) => void) => () => void;
+  onUpdateNotAvailable: (callback: (info: any) => void) => () => void;
+  onUpdateError: (callback: (message: string) => void) => () => void;
+  onUpdateProgress: (callback: (pct: number) => void) => () => void;
+  onUpdateDownloaded: (callback: (info: any) => void) => () => void;
   // Ultrasound / Sonar Live Folder Integration
   sonarGetState: () => Promise<any>;
   sonarListFiles: () => Promise<any>;
@@ -63,13 +65,29 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
   installUpdateNow: () => ipcRenderer.invoke('app:install-update-now'),
   onUpdateAvailable: (callback: (info: any) => void) => {
-    ipcRenderer.on('app:update-available', (_e, info) => callback(info));
+    const listener = (_e: Electron.IpcRendererEvent, info: any) => callback(info);
+    ipcRenderer.on('app:update-available', listener);
+    return () => ipcRenderer.removeListener('app:update-available', listener);
+  },
+  onUpdateNotAvailable: (callback: (info: any) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, info: any) => callback(info);
+    ipcRenderer.on('app:update-not-available', listener);
+    return () => ipcRenderer.removeListener('app:update-not-available', listener);
+  },
+  onUpdateError: (callback: (message: string) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, message: string) => callback(message);
+    ipcRenderer.on('app:update-error', listener);
+    return () => ipcRenderer.removeListener('app:update-error', listener);
   },
   onUpdateProgress: (callback: (pct: number) => void) => {
-    ipcRenderer.on('app:update-progress', (_e, pct) => callback(pct));
+    const listener = (_e: Electron.IpcRendererEvent, pct: number) => callback(pct);
+    ipcRenderer.on('app:update-progress', listener);
+    return () => ipcRenderer.removeListener('app:update-progress', listener);
   },
   onUpdateDownloaded: (callback: (info: any) => void) => {
-    ipcRenderer.on('app:update-downloaded', (_e, info) => callback(info));
+    const listener = (_e: Electron.IpcRendererEvent, info: any) => callback(info);
+    ipcRenderer.on('app:update-downloaded', listener);
+    return () => ipcRenderer.removeListener('app:update-downloaded', listener);
   },
   sonarGetState: () => ipcRenderer.invoke('sonar:get-state'),
   sonarListFiles: () => ipcRenderer.invoke('sonar:list-files'),

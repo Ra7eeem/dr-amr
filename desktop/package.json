@@ -1,10 +1,14 @@
 {
   "name": "dr-amr-clinic-desktop",
-  "version": "1.0.29",
+  "version": "1.0.30",
   "description": "Dr. Amr Clinic Desktop Application for Windows",
   "main": "dist/main/index.js",
   "author": "Clinic Team",
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ra7eeem/dr-amr.git"
+  },
   "scripts": {
     "build:main": "tsc -p tsconfig.json && node -e \"const fs = require('fs'); if (fs.existsSync('src/renderer')) fs.cpSync('src/renderer', 'dist/renderer', {recursive: true, force: true});\"",
     "build:server": "cd ../server && pnpm run build",
@@ -12,7 +16,8 @@
     "build": "pnpm run build:main",
     "start": "electron .",
     "dev": "tsc -p tsconfig.json && electron .",
-    "dist": "node ../scripts/prepare-standalone-frontend.js && electron-builder --win --x64"
+    "dist": "node ../scripts/prepare-standalone-frontend.js && electron-builder --win --x64",
+    "publish": "node ../scripts/prepare-standalone-frontend.js && electron-builder --win --x64 --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

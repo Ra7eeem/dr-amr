@@ -337,15 +337,27 @@ function buildMenu() {
               });
               return;
             }
+            const showMsg = (opts: Electron.MessageBoxOptions) =>
+              mainWindow && !mainWindow.isDestroyed()
+                ? dialog.showMessageBox(mainWindow, opts)
+                : dialog.showMessageBox(opts);
+            const appUpdateCfg = path.join(process.resourcesPath || '', 'app-update.yml');
+            if (!fs.existsSync(appUpdateCfg)) {
+              showMsg({
+                type: 'warning',
+                title: 'التحديث التلقائي غير مهيأ',
+                message: 'ملف إعدادات التحديث (app-update.yml) غير موجود في هذه النسخة.',
+              });
+              return;
+            }
             try {
               isManualUpdateCheck = true;
-              const showMsg = (opts: Electron.MessageBoxOptions) =>
-                mainWindow && !mainWindow.isDestroyed()
-                  ? dialog.showMessageBox(mainWindow, opts)
-                  : dialog.showMessageBox(opts);
+              isMenuUpdateCheck = true;
               const res = await autoUpdater.checkForUpdates();
-              if (!res || !res.downloadPromise) {
+              const hasUpdate = Boolean(res && (res.isUpdateAvailable || res.downloadPromise));
+              if (!hasUpdate) {
                 isManualUpdateCheck = false;
+                isMenuUpdateCheck = false;
                 showMsg({
                   type: 'info',
                   title: 'أحدث إصدار',
@@ -355,16 +367,13 @@ function buildMenu() {
                 showMsg({
                   type: 'info',
                   title: 'جاري تحميل التحديث',
-                  message: `تم العثور على إصدار أحدث (v${res.updateInfo?.version || ''}) وجاري تحميله الآن تلقائياً في الخلفية...\n\nستظهر لك نافذة تأكيد فور اكتمال التحميل لإعادة تشغيل البرنامج وتطبيق التحديث.`,
+                  message: `تم العثور على إصدار أحدث (v${res?.updateInfo?.version || ''}) وجاري تحميله الآن تلقائياً في الخلفية...\n\nستظهر لك نافذة تأكيد فور اكتمال التحميل لإعادة تشغيل البرنامج وتطبيق التحديث.`,
                 });
               }
             } catch (err: any) {
               isManualUpdateCheck = false;
-              const showErr = (opts: Electron.MessageBoxOptions) =>
-                mainWindow && !mainWindow.isDestroyed()
-                  ? dialog.showMessageBox(mainWindow, opts)
-                  : dialog.showMessageBox(opts);
-              showErr({
+              isMenuUpdateCheck = false;
+              showMsg({
                 type: 'error',
                 title: 'خطأ أثناء فحص التحديثات',
                 message: 'تعذر الاتصال بـ GitHub أو التحقق من التحديثات:\n' + (err?.message || err),
@@ -906,6 +915,15 @@ ipcMain.handle('sonar:set-auto-attach', async (_event, enabled: boolean) => {
 // ─── Auto-Update (GitHub Releases Silent Auto-Updater) ─────────────────────────
 
 let isManualUpdateCheck = false;
+let isMenuUpdateCheck = false;
+
+function broadcastUpdateEvent(channel: string, payload?: unknown) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
 
 function setupAutoUpdater() {
   if (!app.isPackaged) {
@@ -930,18 +948,18 @@ function setupAutoUpdater() {
 
     autoUpdater.on('update-available', (info) => {
       appLog(`✨ [AUTO-UPDATE] Found new release version ${info.version}! Downloading silently in background...`);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('app:update-available', info);
-      }
+      broadcastUpdateEvent('app:update-available', info);
     });
 
-    autoUpdater.on('update-not-available', () => {
+    autoUpdater.on('update-not-available', (info) => {
       appLog('✅ [AUTO-UPDATE] System is up to date.');
+      broadcastUpdateEvent('app:update-not-available', info);
     });
 
     autoUpdater.on('error', (err) => {
       appLog(`⚠️ [AUTO-UPDATE] Update error: ${err?.message || err}`);
-      if (isManualUpdateCheck) {
+      if (isMenuUpdateCheck) {
+        isMenuUpdateCheck = false;
         isManualUpdateCheck = false;
         dialog.showMessageBox({
           type: 'error',
@@ -949,17 +967,13 @@ function setupAutoUpdater() {
           message: `حدث خطأ أثناء تحميل ملف التحديث الجديد من الخادم:\n${err?.message || err}\n\nيرجى التحقق من اتصال الإنترنت، أو التأكد من رفع ملف التحديث بصيغة صحيحة على GitHub.`,
         });
       }
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('app:update-error', err?.message || err);
-      }
+      broadcastUpdateEvent('app:update-error', err?.message || String(err));
     });
 
     autoUpdater.on('download-progress', (progressObj) => {
       const pct = Math.round(progressObj.percent);
       appLog(`📥 [AUTO-UPDATE] Downloading: ${pct}%`);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('app:update-progress', pct);
-      }
+      broadcastUpdateEvent('app:update-progress', pct);
     });
 
     const alertedVersions = new Set<string>();
@@ -967,10 +981,9 @@ function setupAutoUpdater() {
     autoUpdater.on('update-downloaded', (info) => {
       const isManual = isManualUpdateCheck;
       isManualUpdateCheck = false;
+      isMenuUpdateCheck = false;
       appLog(`🎉 [AUTO-UPDATE] Update v${info.version} downloaded!`);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('app:update-downloaded', info);
-      }
+      broadcastUpdateEvent('app:update-downloaded', info);
 
       // إذا تم إشعار المستخدم بهذا الإصدار مسبقاً في هذه الجلسة ولم يكن الفحص يدوياً، لا نعيد إزعاجه بالنافذة
       if (alertedVersions.has(info.version) && !isManual) {
@@ -1019,11 +1032,28 @@ ipcMain.handle('app:check-for-updates', async () => {
   if (!app.isPackaged) {
     return { status: 'dev', message: 'وضع التطوير المحلي - التحديث التلقائي يعمل في النسخة المثبتة Packaged فقط' };
   }
+  const appUpdateCfg = path.join(process.resourcesPath || '', 'app-update.yml');
+  if (!fs.existsSync(appUpdateCfg)) {
+    return {
+      status: 'error',
+      message: 'ملف إعدادات التحديث التلقائي (app-update.yml) غير موجود في هذه النسخة.',
+    };
+  }
   try {
+    isManualUpdateCheck = true;
     const result = await autoUpdater.checkForUpdates();
-    return { status: 'success', updateInfo: result?.updateInfo };
+    const isUpdateAvailable = Boolean(result && (result.isUpdateAvailable || result.downloadPromise));
+    if (!isUpdateAvailable) {
+      isManualUpdateCheck = false;
+    }
+    return {
+      status: 'success',
+      isUpdateAvailable,
+      updateInfo: result?.updateInfo,
+    };
   } catch (err: any) {
-    return { status: 'error', message: err?.message };
+    isManualUpdateCheck = false;
+    return { status: 'error', message: err?.message || String(err) };
   }
 });
 

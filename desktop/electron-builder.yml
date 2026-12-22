@@ -2,6 +2,12 @@ appId: com.nafs.dramr.desktop
 productName: ميدورا الدكتور عمرو
 copyright: Copyright © 2026 ميدورا الدكتور عمرو
 
+publish:
+  provider: github
+  owner: Ra7eeem
+  repo: dr-amr
+  releaseType: release
+
 directories:
   output: dist-installer
   buildResources: resources

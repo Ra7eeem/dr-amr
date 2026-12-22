@@ -1,0 +1,100 @@
+name: Build & Publish Windows Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    name: Check Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine whether to build and publish release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          TAG="v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists on GitHub; skipping build."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $TAG does not exist yet; will build and publish."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Build & Publish Windows Installer
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install desktop local dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle standalone backend server
+        run: |
+          node scripts/build-bundled-server.js
+          if (!(Test-Path "desktop/resources/server/node_modules/argon2/lib/binding/napi-v3/argon2.node")) {
+            throw "Missing argon2.node native addon in bundled server!"
+          }
+
+      - name: Build Next.js standalone frontend
+        working-directory: desktop/ui
+        env:
+          PORT: '3010'
+          API_URL: http://127.0.0.1:4010/api/v1
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4010/api/v1
+          NEXT_PUBLIC_SOCKET_URL: http://127.0.0.1:4010
+          NEXTAUTH_URL: http://127.0.0.1:3010
+          NEXTAUTH_SECRET: dr_amr_clinic_nextauth_secret_9f8e7d6c5b4a32109876543210dramr
+          NEXT_AUTH_SESSION_COOKIE_NAME: dr-amr-clinic.session-token
+        run: pnpm run build
+
+      - name: Build Electron main process
+        working-directory: desktop
+        run: pnpm run build
+
+      - name: Package & Publish to GitHub Releases
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm run publish
