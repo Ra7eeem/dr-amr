@@ -1,0 +1,46 @@
+appId: com.nafs.dramr.desktop
+productName: Dr. Amr Clinic
+copyright: Copyright © 2026 Dr. Amr Clinic
+
+directories:
+  output: dist-installer
+  buildResources: resources
+
+files:
+  - "dist/**/*"
+  - "package.json"
+
+extraResources:
+  - from: "resources/bin/node.exe"
+    to: "bin/node.exe"
+  - from: "resources/server"
+    to: "server"
+    filter: ["**/*"]
+  - from: "ui/.next/standalone"
+    to: "frontend"
+    filter: ["**/*"]
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: dir
+      arch:
+        - x64
+  icon: resources/icon.ico
+  artifactName: "Dr-Amr-Clinic-Setup-${version}.${ext}"
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: true
+  include: resources/installer.nsh
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  installerHeaderIcon: resources/icon.ico
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Dr. Amr Clinic
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
