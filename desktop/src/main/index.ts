@@ -386,7 +386,7 @@ function buildMenu() {
             dialog.showMessageBox({
               type: 'info',
               title: 'نظام إدارة العيادة',
-              message: `نظام إدارة عيادة د. عمرو التخصصية - إصدار v${app.getVersion()}\nمبني باستخدام Next.js و Express و Electron مع دعم كامل للشبكة المحلية (المنافذ 3010 / 4010).`,
+              message: `ميدورا الدكتور عمرو - إصدار v${app.getVersion()}\nمبني باستخدام Next.js و Express و Electron مع دعم كامل للشبكة المحلية (المنافذ 3010 / 4010).`,
             });
           },
         },
@@ -429,7 +429,7 @@ function attachWindowHelpers(win: BrowserWindow) {
   win.on('page-title-updated', (_event, title) => {
     if (title && title.trim()) {
       const cleanTitle = title.trim();
-      const label = 'عيادة د. عمرو';
+      const label = 'ميدورا الدكتور عمرو';
       win.setTitle(cleanTitle.includes(label) ? cleanTitle : `[${label}] ${cleanTitle}`);
     }
   });
@@ -550,7 +550,7 @@ async function createWindow() {
     height: 850,
     minWidth: 1024,
     minHeight: 700,
-    title: '[عيادة د. عمرو] ميدورا (Medora) · إدارة العيادات',
+    title: 'ميدورا الدكتور عمرو (Medora)',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#074C3A',
     show: true,
@@ -596,7 +596,7 @@ async function createWindow() {
     <body>
       <div class="container">
         <div class="spinner"></div>
-        <h2>عيادة د. عمرو · منظومة ميدورا</h2>
+        <h2>ميدورا الدكتور عمرو</h2>
         <p>جاري تشغيل الخدمات وقاعدة البيانات...</p>
       </div>
     </body>

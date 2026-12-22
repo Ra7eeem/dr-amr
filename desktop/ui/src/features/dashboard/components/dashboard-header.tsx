@@ -101,6 +101,14 @@ export function DashboardHeader({ role }: DashboardHeaderProps) {
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
         <SidebarTrigger className="w-8 h-8 text-slate-600 hover:text-[#074C3A] hover:bg-emerald-50/80 rounded-full shrink-0 transition-colors" />
 
+        <span
+          className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black bg-[#074C3A]/10 text-[#074C3A] border border-[#074C3A]/20 shrink-0"
+          title={isAr ? 'ميدورا الدكتور عمرو' : 'Medora Dr. Amr'}
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[#0B7B5E]" />
+          <span>{isAr ? 'ميدورا الدكتور عمرو' : 'Medora · Dr. Amr'}</span>
+        </span>
+
         {isPatientPage && activePatient?.name ? (
           <Link
             href={

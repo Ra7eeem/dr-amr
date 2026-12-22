@@ -153,6 +153,7 @@ export class LicenseManager {
         this.getLicenseFilePath(),
         ...(appData
           ? [
+              path.join(appData, 'ميدورا الدكتور عمرو', 'clinic-license.lic'),
               path.join(appData, 'Dr. Amr Clinic', 'clinic-license.lic'),
               path.join(appData, 'dr-amr-clinic-desktop', 'clinic-license.lic'),
               path.join(appData, 'Clinic Management System', 'clinic-license.lic'),

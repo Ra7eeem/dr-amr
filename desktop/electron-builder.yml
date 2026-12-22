@@ -1,6 +1,6 @@
 appId: com.nafs.dramr.desktop
-productName: Dr. Amr Clinic
-copyright: Copyright © 2026 Dr. Amr Clinic
+productName: ميدورا الدكتور عمرو
+copyright: Copyright © 2026 ميدورا الدكتور عمرو
 
 directories:
   output: dist-installer
@@ -29,7 +29,7 @@ win:
       arch:
         - x64
   icon: resources/icon.ico
-  artifactName: "Dr-Amr-Clinic-Setup-${version}.${ext}"
+  artifactName: "Medora-Dr-Amr-Setup-${version}.${ext}"
 
 nsis:
   oneClick: false
@@ -41,6 +41,6 @@ nsis:
   installerHeaderIcon: resources/icon.ico
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  shortcutName: Dr. Amr Clinic
+  shortcutName: ميدورا الدكتور عمرو
   runAfterFinish: true
   deleteAppDataOnUninstall: false

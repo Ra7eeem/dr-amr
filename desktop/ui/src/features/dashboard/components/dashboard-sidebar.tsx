@@ -76,7 +76,7 @@ export function DashboardSidebar({
                     {locale === 'ar' ? 'ميدورا' : 'Medora'}
                   </span>
                   <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 px-1.5 py-0.5 rounded-md">
-                    {locale === 'ar' ? 'Medora' : 'Clinic'}
+                    {locale === 'ar' ? 'د. عمرو' : 'Dr. Amr'}
                   </span>
                 </div>
                 {/* شعار ميدورا */}

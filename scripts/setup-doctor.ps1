@@ -1,4 +1,4 @@
-# PowerShell Setup Script for Clinic Doctor PC
+﻿# PowerShell Setup Script for Clinic Doctor PC
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 try { $Host.UI.RawUI.WindowTitle = "Clinic Doctor Setup" } catch {}
 
@@ -82,6 +82,8 @@ Write-Host ""
 Write-Host "[4/4] Creating Desktop Shortcut..." -ForegroundColor Yellow
 $scriptDir = Split-Path -Parent $PSCommandPath
 $candidates = @(
+    (Join-Path $scriptDir "ميدورا الدكتور عمرو.exe"),
+    (Join-Path $scriptDir "win-unpacked\ميدورا الدكتور عمرو.exe"),
     (Join-Path $scriptDir "Dr. Amr Clinic.exe"),
     (Join-Path $scriptDir "win-unpacked\Dr. Amr Clinic.exe"),
     (Join-Path $scriptDir "Clinic Management System.exe")
@@ -102,13 +104,13 @@ if (-not $targetExe) {
 
 if ($targetExe) {
     $desktopPath = [Environment]::GetFolderPath('Desktop')
-    $shortcutPath = Join-Path $desktopPath "Dr. Amr Clinic - Doctor.lnk"
+    $shortcutPath = Join-Path $desktopPath "ميدورا الدكتور عمرو - الطبيب.lnk"
     $ws = New-Object -ComObject WScript.Shell
     $shortcut = $ws.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = $targetExe
     $shortcut.WorkingDirectory = Split-Path -Parent $targetExe
     $shortcut.Save()
-    Write-Host " [OK] Shortcut created on Desktop: Dr. Amr Clinic - Doctor" -ForegroundColor Green
+    Write-Host " [OK] Shortcut created on Desktop: ميدورا الدكتور عمرو - الطبيب" -ForegroundColor Green
 } else {
     Write-Host " [!] .exe executable not found in current folder." -ForegroundColor Yellow
 }
