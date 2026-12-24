@@ -27,6 +27,8 @@ interface TableAppointmentsRowActionsProps {
   doctorName?: string;
   type?: string;
   notes?: string;
+  bpSystolic?: string;
+  bpDiastolic?: string;
 }
 
 export function TableAppointmentsRowActions({
@@ -41,6 +43,8 @@ export function TableAppointmentsRowActions({
   doctorName,
   type,
   notes,
+  bpSystolic,
+  bpDiastolic,
 }: TableAppointmentsRowActionsProps) {
   const t = useTranslations('Dashboard.receptionist.table');
   const { tr } = useAppLocale();
@@ -220,6 +224,8 @@ export function TableAppointmentsRowActions({
           paidAmount,
           remainingAmount,
           notes,
+          bpSystolic,
+          bpDiastolic,
         }}
         onSuccess={() => {}}
       />

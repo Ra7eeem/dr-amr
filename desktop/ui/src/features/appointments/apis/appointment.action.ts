@@ -278,6 +278,8 @@ export async function updateAppointmentAction(
     totalAmount?: number;
     paidAmount?: number;
     notes?: string;
+    bpSystolic?: string;
+    bpDiastolic?: string;
     isExempt?: boolean;
     exemptionReason?: string;
   }

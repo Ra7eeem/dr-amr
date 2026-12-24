@@ -39,6 +39,8 @@ export class AppointmentsController {
       clinicDate: result.clinicDate,
       type: result.type,
       status: result.status,
+      bpSystolic: result.bpSystolic || '',
+      bpDiastolic: result.bpDiastolic || '',
     });
     sendSuccess(res, result, { message: 'Appointment updated successfully' });
   });

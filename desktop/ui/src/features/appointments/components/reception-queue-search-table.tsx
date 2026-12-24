@@ -39,6 +39,8 @@ export interface TodayWaitingPatient {
   discount: number;
   totalAmount?: number;
   paidAmount?: number;
+  bpSystolic?: string;
+  bpDiastolic?: string;
 }
 
 interface ReceptionQueueSearchTableProps {
@@ -417,6 +419,8 @@ export function ReceptionQueueSearchTable({
                     doctorId={doctorId}
                     doctorName={p.doctorName}
                     type={p.type}
+                    bpSystolic={p.bpSystolic}
+                    bpDiastolic={p.bpDiastolic}
                   />
                 </div>
               </div>
@@ -570,6 +574,14 @@ export function ReceptionQueueSearchTable({
                                 • {tr(`${patient.patientAge} سنة`, `${patient.patientAge} yrs`)}
                               </span>
                             )}
+                            {(patient.bpSystolic || patient.bpDiastolic) && (
+                              <span
+                                dir="ltr"
+                                className="px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200/80 text-[10.5px] font-mono font-black"
+                              >
+                                BP {patient.bpSystolic || '?'}/{patient.bpDiastolic || '?'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -686,6 +698,8 @@ export function ReceptionQueueSearchTable({
                           doctorId={doctorId}
                           doctorName={patient.doctorName}
                           type={patient.type}
+                          bpSystolic={patient.bpSystolic}
+                          bpDiastolic={patient.bpDiastolic}
                         />
                       </td>
                     </tr>

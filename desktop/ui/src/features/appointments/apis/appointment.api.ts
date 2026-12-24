@@ -35,6 +35,8 @@ export interface TodayQueueItem {
   isFullyPaid: boolean;
   hasRemaining: boolean;
   isExempt: boolean;
+  bpSystolic?: string;
+  bpDiastolic?: string;
 }
 
 export async function getTodayWaitingAppointmentsApi(

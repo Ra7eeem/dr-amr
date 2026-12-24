@@ -107,6 +107,8 @@ export class QueueService {
           isFullyPaid: isPaid,
           hasRemaining: hasRem,
           isExempt: Boolean(appt.isExempt),
+          bpSystolic: appt.bpSystolic || '',
+          bpDiastolic: appt.bpDiastolic || '',
         };
       }),
     );

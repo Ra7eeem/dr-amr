@@ -391,6 +391,10 @@ export function createDefaultInternalMedExam(): InternalMedNephrologyExam {
 
 export const NORMAL_SYSTEMIC_EXAM: SystemicExamData = {
   generalAppearance: 'Conscious, alert, oriented, not in distress, average build',
+  head: 'Normocephalic, no pallor, no jaundice, no cyanosis, normal neck/JVP',
+  arms: 'Normal power & tone, no clubbing, warm extremities, intact radial pulse',
+  legs: 'No lower limb edema, intact peripheral pulses, no diabetic foot ulcers',
+  kidneysNotes: 'Bilateral renal angles non-tender, kidneys not ballotable',
   pallor: false,
   jaundice: false,
   cyanosis: false,
@@ -417,6 +421,7 @@ export const NORMAL_ULTRASOUND_REPORT: UltrasoundReportData = {
     cmd: 'Preserved',
     hydronephrosis: 'None',
     stonesOrCysts: 'No stones, masses, or cysts',
+    summary: 'Normal size, shape & echogenicity, preserved CMD, no stones or hydronephrosis.',
   },
   ltKidney: {
     sizeCm: '10.8 x 4.6',
@@ -425,6 +430,7 @@ export const NORMAL_ULTRASOUND_REPORT: UltrasoundReportData = {
     cmd: 'Preserved',
     hydronephrosis: 'None',
     stonesOrCysts: 'No stones, masses, or cysts',
+    summary: 'Normal size, shape & echogenicity, preserved CMD, no stones or hydronephrosis.',
   },
   bladder: 'Normal wall thickness, clear lumen, no stones or masses',
   pvrMl: '< 20',

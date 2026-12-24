@@ -170,6 +170,8 @@ export class RealtimeService {
     clinicDate?: string;
     type?: string;
     status?: string;
+    bpSystolic?: string;
+    bpDiastolic?: string;
   }) {
     if (!this.io) return;
     this.io.emit('appointment:updated', {

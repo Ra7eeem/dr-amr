@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useFormContext, Controller, useWatch } from 'react-hook-form';
 import { BookingFormType, PatientBasic } from '../types/booking';
 import { CHRONIC_DISEASES, getChronicDiseaseLabel } from '../constants/booking.constant';
-import { UserPlus, Check, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { UserPlus, Check, AlertCircle, Plus, HeartPulse } from 'lucide-react';
+import { calculateBpStatus } from '@/features/examination/utils/nephrology-calculators';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { SearchPatientInput } from './search-patient-input';
@@ -37,6 +38,9 @@ export function PatientStepCard() {
   const isChild = useWatch({ control, name: 'isChild' });
   const hasChronicDisease = useWatch({ control, name: 'hasChronicDisease' });
   const selectedDiseases = useWatch({ control, name: 'chronicDiseases' }) || [];
+  const bpSystolic = useWatch({ control, name: 'bpSystolic' }) || '';
+  const bpDiastolic = useWatch({ control, name: 'bpDiastolic' }) || '';
+  const bpStatus = calculateBpStatus(bpSystolic, bpDiastolic);
 
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
@@ -132,6 +136,8 @@ export function PatientStepCard() {
     setValue('patientGender', '', { shouldValidate: true, shouldDirty: true, shouldTouch: true });
     setValue('patientAge', undefined, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
     setValue('isChild', false, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+    setValue('bpSystolic', '', { shouldValidate: true, shouldDirty: true });
+    setValue('bpDiastolic', '', { shouldValidate: true, shouldDirty: true });
   };
 
   // 3. تبديل اختيار مرض مزمن قياسي أو مخصص
@@ -552,6 +558,103 @@ export function PatientStepCard() {
                   <p className="text-xs text-rose-500 font-semibold">{errors.chronicDiseases.message}</p>
                 )}
               </div>
+            )}
+          </div>
+
+          {/* قياس ضغط الدم في صالة الاستقبال (يسمّع تلقائياً في ورقة الكشف للدكتور) */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-rose-50/50 border border-rose-200/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
+                  <HeartPulse className="w-4.5 h-4.5" />
+                </div>
+                <div>
+                  <span className="text-xs sm:text-sm font-black text-rose-950 block">
+                    {tr('قياس ضغط الدم بالاستقبال (اختياري)', 'Reception Blood Pressure (Optional)')}
+                  </span>
+                  <span className="text-[11px] text-rose-800/80 font-medium">
+                    {tr(
+                      'يُرحَّل تلقائياً إلى خانة الضغط في ورقة الكشف لدى الدكتور عمرو',
+                      "Automatically populates BP in Dr. Amr's examination sheet"
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {bpStatus && (
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${bpStatus.badgeClass}`}>
+                  {isAr ? bpStatus.labelAr : bpStatus.labelEn}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" dir="ltr">
+              <Controller
+                name="bpSystolic"
+                control={control}
+                render={({ field }) => (
+                  <label className="flex flex-col gap-1 bg-white rounded-xl border border-rose-200/80 px-3.5 py-2 focus-within:border-rose-500 transition-colors">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                        {tr('الضغط الانقباضي (Sys)', 'Systolic (Sys)')}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">mmHg</span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={field.value || ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw.includes('/')) {
+                          const [sysPart, diaPart] = raw.split('/');
+                          field.onChange(sysPart.replace(/[^\d]/g, '').slice(0, 3));
+                          if (diaPart !== undefined) {
+                            setValue('bpDiastolic', diaPart.replace(/[^\d]/g, '').slice(0, 3), {
+                              shouldValidate: true,
+                              shouldDirty: true,
+                            });
+                          }
+                          return;
+                        }
+                        field.onChange(raw.replace(/[^\d]/g, '').slice(0, 3));
+                      }}
+                      placeholder="120 (أو 120/80)"
+                      className="w-full bg-transparent text-sm font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                    />
+                  </label>
+                )}
+              />
+
+              <Controller
+                name="bpDiastolic"
+                control={control}
+                render={({ field }) => (
+                  <label className="flex flex-col gap-1 bg-white rounded-xl border border-rose-200/80 px-3.5 py-2 focus-within:border-rose-500 transition-colors">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                        {tr('الضغط الانبساطي (Dia)', 'Diastolic (Dia)')}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">mmHg</span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={field.value || ''}
+                      onChange={(e) => field.onChange(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+                      placeholder="80"
+                      className="w-full bg-transparent text-sm font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                    />
+                  </label>
+                )}
+              />
+            </div>
+
+            {(errors.bpSystolic || errors.bpDiastolic) && (
+              <p className="text-xs text-rose-600 font-bold flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{errors.bpSystolic?.message || errors.bpDiastolic?.message}</span>
+              </p>
             )}
           </div>
         </>

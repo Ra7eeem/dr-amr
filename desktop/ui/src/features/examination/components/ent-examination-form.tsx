@@ -136,7 +136,24 @@ export function EntExaminationForm({
     !savedNb.trim() ||
     (Boolean(savedNbSnapshot.trim()) && savedNb.trim() === savedNbSnapshot.trim());
 
-  const [examData, setExamData] = useState<EntExaminationData>({
+  const [examData, setExamData] = useState<EntExaminationData>(() => {
+    const defaultIm = createDefaultInternalMedExam();
+    const rawIm = existingExam.internalMed || defaultIm;
+    const rawVitals = rawIm.vitals || {};
+    const apptSys = String(appointment?.bpSystolic || '').trim();
+    const apptDia = String(appointment?.bpDiastolic || '').trim();
+    const mergedIm = {
+      ...defaultIm,
+      ...rawIm,
+      vitals: {
+        ...defaultIm.vitals,
+        ...rawVitals,
+        bpSystolic: String(rawVitals.bpSystolic || '').trim() || apptSys,
+        bpDiastolic: String(rawVitals.bpDiastolic || '').trim() || apptDia,
+      },
+    };
+
+    return {
     fileNo: defaultFileNo,
     date: existingExam.date || appointment?.clinicDate || new Date().toISOString().slice(0, 10),
     residence: existingExam.residence || patient?.address || '',
@@ -187,7 +204,7 @@ export function EntExaminationForm({
     secondVisitNotes: existingExam.secondVisitNotes || '',
     thirdVisitNotes: existingExam.thirdVisitNotes || '',
     additionalVisits: existingExam.additionalVisits || [],
-    internalMed: existingExam.internalMed || createDefaultInternalMedExam(),
+    internalMed: mergedIm,
     sonarMedia: Array.isArray(existingExam.sonarMedia) ? existingExam.sonarMedia : [],
     activeEntryDate:
       existingExam.activeEntryDate ||
@@ -197,6 +214,7 @@ export function EntExaminationForm({
       new Date().toISOString().slice(0, 10),
     activeEntryMode: existingExam.activeEntryMode === 'added_now' ? 'added_now' : 'current_visit',
     datedEntries: Array.isArray(existingExam.datedEntries) ? existingExam.datedEntries : [],
+    };
   });
 
   // ربط مراقب مجلد السونار المباشر + الإرفاق التلقائي للزيارة باسم المريض وتاريخ الزيارة
@@ -443,6 +461,64 @@ export function EntExaminationForm({
     window.addEventListener('clinic:patient-updated', onPatientUpdated);
     return () => window.removeEventListener('clinic:patient-updated', onPatientUpdated);
   }, [patient?.id, (patient as any)?._id, router, tr]);
+
+  const [receptionBp, setReceptionBp] = useState<{ bpSystolic?: string; bpDiastolic?: string }>({
+    bpSystolic: String(appointment?.bpSystolic || '').trim(),
+    bpDiastolic: String(appointment?.bpDiastolic || '').trim(),
+  });
+  const lastReceptionBpRef = useRef<{ bpSystolic: string; bpDiastolic: string }>({
+    bpSystolic: String(appointment?.bpSystolic || '').trim(),
+    bpDiastolic: String(appointment?.bpDiastolic || '').trim(),
+  });
+
+  // مزامنة ضغط الاستقبال في حال تغيره من الخادم أو عبر Socket.IO أثناء فتح شاشة الكشف
+  useEffect(() => {
+    const incomingSys = String(appointment?.bpSystolic || '').trim();
+    const incomingDia = String(appointment?.bpDiastolic || '').trim();
+    if (!incomingSys && !incomingDia) return;
+    setReceptionBp({ bpSystolic: incomingSys, bpDiastolic: incomingDia });
+    setExamData((prev) => {
+      const im = prev.internalMed || createDefaultInternalMedExam();
+      const v = im.vitals || {};
+      const nextSys = !String(v.bpSystolic || '').trim() && incomingSys ? incomingSys : v.bpSystolic;
+      const nextDia = !String(v.bpDiastolic || '').trim() && incomingDia ? incomingDia : v.bpDiastolic;
+      if (nextSys === v.bpSystolic && nextDia === v.bpDiastolic) return prev;
+      return {
+        ...prev,
+        internalMed: { ...im, vitals: { ...v, bpSystolic: nextSys, bpDiastolic: nextDia } },
+      };
+    });
+  }, [appointment?.bpSystolic, appointment?.bpDiastolic]);
+
+  useEffect(() => {
+    const apptId = appointment?.id || appointment?._id;
+    if (!apptId) return;
+    const onApptUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<any>)?.detail;
+      if (!detail || detail.appointmentId !== apptId) return;
+      if (detail.bpSystolic === undefined && detail.bpDiastolic === undefined) return;
+      const nextSys = String(detail.bpSystolic || '').trim();
+      const nextDia = String(detail.bpDiastolic || '').trim();
+      const prevRec = lastReceptionBpRef.current;
+      lastReceptionBpRef.current = { bpSystolic: nextSys, bpDiastolic: nextDia };
+      setReceptionBp({ bpSystolic: nextSys, bpDiastolic: nextDia });
+      setExamData((prev) => {
+        const im = prev.internalMed || createDefaultInternalMedExam();
+        const v = im.vitals || {};
+        const curSys = String(v.bpSystolic || '').trim();
+        const curDia = String(v.bpDiastolic || '').trim();
+        const updatedSys = !curSys || curSys === prevRec.bpSystolic ? nextSys : v.bpSystolic;
+        const updatedDia = !curDia || curDia === prevRec.bpDiastolic ? nextDia : v.bpDiastolic;
+        if (updatedSys === v.bpSystolic && updatedDia === v.bpDiastolic) return prev;
+        return {
+          ...prev,
+          internalMed: { ...im, vitals: { ...v, bpSystolic: updatedSys, bpDiastolic: updatedDia } },
+        };
+      });
+    };
+    window.addEventListener('clinic:appointment-updated', onApptUpdated);
+    return () => window.removeEventListener('clinic:appointment-updated', onApptUpdated);
+  }, [appointment?.id, appointment?._id]);
 
   // مزامنة ملاحظات الاستقبال في حقل NB تلقائياً عند تحديث بيانات الحجز
   useEffect(() => {
@@ -1107,6 +1183,7 @@ export function EntExaminationForm({
               patient={effectivePatient}
               doctor={doctor}
               previousVisits={previousVisits}
+              receptionBp={receptionBp}
               onChange={setExamData}
               onFileNoCommit={handleFileNoCommit}
               onRequestQuickSave={triggerQuickSave}
@@ -1230,6 +1307,7 @@ export function EntExaminationForm({
             patient={effectivePatient}
             doctor={doctor}
             previousVisits={previousVisits}
+            receptionBp={receptionBp}
             onChange={setExamData}
             patientRxHistory={patientRxHistory}
             currentVisitId={currentVisitId}

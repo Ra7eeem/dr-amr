@@ -48,6 +48,8 @@ export interface IAppointment extends Document {
   paymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID' | 'EXEMPT';
   isExempt: boolean;
   exemptionReason?: string;
+  bpSystolic?: string;
+  bpDiastolic?: string;
   notes?: string;
   attachments?: IAttachmentMeta[];
   createdById: string;
@@ -106,6 +108,8 @@ const AppointmentSchema = new Schema(
     },
     isExempt: { type: Boolean, default: false },
     exemptionReason: { type: String },
+    bpSystolic: { type: String },
+    bpDiastolic: { type: String },
     notes: { type: String },
     attachments: [
       {

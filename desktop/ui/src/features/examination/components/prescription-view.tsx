@@ -7,6 +7,7 @@ import {
   Plus,
   Trash2,
   Sparkles,
+  FlaskConical,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -62,6 +63,20 @@ import { RxLayout, DEFAULT_RX_LAYOUT } from '../hooks/use-prescription-layout';
 import { usePrescriptionLayout as usePrescriptionLayoutHook } from '../hooks/use-prescription-layout';
 import { PrescriptionLayoutPanel } from './prescription-layout-panel';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
+import {
+  QUICK_REQUESTED_LAB_PANELS,
+  QUICK_REQUESTED_LAB_SHORTCUTS,
+  RX_FRONT_PAGE_LIMIT,
+  addRequestedLab,
+  addRequestedLabPanel,
+  getNonEmptyRequestedLabs,
+  normalizeLabName,
+  shouldShowNotesOnRxPage,
+  shouldShowRequestedLabsOnRxPage,
+  splitPrescriptionPages,
+  syncInvestigationsNeedList,
+  toggleRequestedLab,
+} from '../utils/requested-labs';
 
 export interface SavedDrugItem {
   id?: string;
@@ -190,27 +205,6 @@ interface PrescriptionViewProps {
   fontScale?: number;
 }
 
-const RX_FRONT_PAGE_LIMIT = 8;
-const RX_BACK_PAGE_LIMIT = 12;
-
-function splitPrescriptionPages(
-  items: PrescriptionMedicine[],
-  treatmentNotes?: string
-): PrescriptionMedicine[][] {
-  if (!items || items.length === 0) {
-    return [[]];
-  }
-  const pages: PrescriptionMedicine[][] = [];
-  pages.push(items.slice(0, RX_FRONT_PAGE_LIMIT));
-  for (let i = RX_FRONT_PAGE_LIMIT; i < items.length; i += RX_BACK_PAGE_LIMIT) {
-    pages.push(items.slice(i, i + RX_BACK_PAGE_LIMIT));
-  }
-  if (items.length === RX_FRONT_PAGE_LIMIT && Boolean(treatmentNotes?.trim())) {
-    pages.push([]);
-  }
-  return pages;
-}
-
 const QUICK_INTERNAL_MED_DRUGS: Array<Omit<PrescriptionMedicine, 'id'>> = [
   { drugName: 'Controloc 40mg', form: 'Tablet', concentration: '', dose: 'قرص واحد', frequency: 'مرة واحدة في اليوم', duration: 'شهر', instructions: 'قبل الفطار بنصف ساعة' },
   { drugName: 'Nexium 40mg', form: 'Tablet', concentration: '', dose: 'قرص واحد', frequency: 'مرة واحدة في اليوم', duration: 'شهر', instructions: 'قبل الفطار بنصف ساعة' },
@@ -319,10 +313,99 @@ export function PrescriptionView({
     mode: 'full' | 'plain';
     frontPrinted: boolean;
   }>({ isOpen: false, mode: 'plain', frontPrinted: false });
+  const [newRequestedLabInput, setNewRequestedLabInput] = useState('');
+  const [focusedLabRowId, setFocusedLabRowId] = useState<string | null>(null);
+
+  const requestedLabs = useMemo(
+    () => getNonEmptyRequestedLabs(examData.investigations),
+    [examData.investigations]
+  );
+
+  const editableRequestedLabRows = useMemo(() => {
+    const rawList =
+      Array.isArray(examData.investigations?.needList) &&
+      examData.investigations.needList.length > 0
+        ? examData.investigations.needList
+        : requestedLabs;
+    return rawList.filter(
+      (row) => String(row.name || '').trim().length > 0 || row.id === focusedLabRowId
+    );
+  }, [examData.investigations, requestedLabs, focusedLabRowId]);
+
+  const selectedRequestedLabKeys = useMemo(
+    () => new Set(requestedLabs.map((item) => normalizeLabName(item.name))),
+    [requestedLabs]
+  );
+
+  const handleAddCustomRequestedLab = () => {
+    const trimmed = newRequestedLabInput.trim();
+    if (!trimmed) return;
+    onChange((prev) => ({
+      ...prev,
+      investigations: addRequestedLab(prev.investigations, trimmed),
+    }));
+    setNewRequestedLabInput('');
+  };
+
+  const updateRequestedLabRow = (rowId: string, nextValue: string) => {
+    onChange((prev) => {
+      const base =
+        Array.isArray(prev.investigations?.needList) &&
+        prev.investigations.needList.length > 0
+          ? prev.investigations.needList
+          : getNonEmptyRequestedLabs(prev.investigations);
+      const updated = base.map((r) => (r.id === rowId ? { ...r, name: nextValue } : r));
+      return {
+        ...prev,
+        investigations: syncInvestigationsNeedList(prev.investigations, updated),
+      };
+    });
+  };
+
+  const finalizeRequestedLabRow = (rowId: string) => {
+    setFocusedLabRowId((curr) => (curr === rowId ? null : curr));
+    onChange((prev) => {
+      const base =
+        Array.isArray(prev.investigations?.needList) &&
+        prev.investigations.needList.length > 0
+          ? prev.investigations.needList
+          : getNonEmptyRequestedLabs(prev.investigations);
+      const cleaned = base.filter((r) => String(r.name || '').trim().length > 0);
+      return {
+        ...prev,
+        investigations: syncInvestigationsNeedList(prev.investigations, cleaned),
+      };
+    });
+  };
+
+  const removeRequestedLabRow = (rowId: string) => {
+    onChange((prev) => {
+      const base =
+        Array.isArray(prev.investigations?.needList) &&
+        prev.investigations.needList.length > 0
+          ? prev.investigations.needList
+          : getNonEmptyRequestedLabs(prev.investigations);
+      const filtered = base.filter(
+        (r) => r.id !== rowId && String(r.name || '').trim().length > 0
+      );
+      return {
+        ...prev,
+        investigations: syncInvestigationsNeedList(prev.investigations, filtered),
+      };
+    });
+  };
+
+  const clearAllRequestedLabs = () => {
+    onChange((prev) => ({
+      ...prev,
+      investigations: syncInvestigationsNeedList(prev.investigations, []),
+    }));
+  };
 
   const hasBackPage = useMemo(
-    () => splitPrescriptionPages(items, examData.treatmentNotes).length > 1,
-    [items, examData.treatmentNotes]
+    () =>
+      splitPrescriptionPages(items, examData.treatmentNotes, requestedLabs).length > 1,
+    [items, examData.treatmentNotes, requestedLabs]
   );
 
   // مزامنة سطور الملاحظات عندما تتغير من مصدر خارجي (تحميل كشف / نسخ روشتة / مسح)
@@ -1854,6 +1937,181 @@ export function PrescriptionView({
           </div>
         )}
 
+        {/* التحاليل والأشعة المطلوبة (تُطبع في ظهر الورقة ومتزامنة مع خانة Need بالكشف) */}
+        <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0">
+                <FlaskConical className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="font-black text-sm text-[#074C3A]">
+                    {tr(
+                      'التحاليل المطلوبة للمريض (تُطبع في ظهر الورقة)',
+                      'Requested Labs & Investigations (Printed on Back Page)'
+                    )}
+                  </h4>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10.5px] font-black">
+                    {tr(
+                      `${requestedLabs.length} فحص`,
+                      `${requestedLabs.length} requested`
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {tr(
+                    'تُطبع في ظهر الروشتة بعنوان «التحاليل المطلوبة:» مرقمة (1، 2، 3...) وتحت أي أدوية زائدة، ومتزامنة تلقائياً مع خانة Need بالكشف',
+                    'Printed on back sheet under «التحاليل المطلوبة:» numbered below overflow drugs, synced with Exam Need'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {requestedLabs.length > 0 && (
+              <button
+                type="button"
+                onClick={clearAllRequestedLabs}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer self-start sm:self-auto"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{tr('مسح التحاليل', 'Clear Labs')}</span>
+              </button>
+            )}
+          </div>
+
+          {/* شريط إضافة تحليل مخصص سريع */}
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              dir="auto"
+              value={newRequestedLabInput}
+              onChange={(e) => setNewRequestedLabInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomRequestedLab();
+                }
+              }}
+              placeholder={tr(
+                'اكتب اسم التحليل أو الأشعة المطلوبة (مثل: S. Creatinine أو صورة دم كاملة) واضغط Enter...',
+                'Type lab or imaging name and press Enter...'
+              )}
+              className="flex-1 h-10 px-3.5 rounded-xl border border-indigo-200 bg-white font-bold text-sm text-black placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={handleAddCustomRequestedLab}
+              disabled={!newRequestedLabInput.trim()}
+              className="inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-black transition-all cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{tr('إضافة للروشتة', 'Add Lab')}</span>
+            </button>
+          </div>
+
+          {/* اختصارات مشهورة لتحاليل تخصص الكلى والباطنة */}
+          <div className="p-3 rounded-2xl bg-indigo-50/45 border border-indigo-200/80 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-[11px] font-black text-indigo-950">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <span>
+                  {tr(
+                    'اختصارات مشهورة لتحاليل الكلى والباطنة (اضغط للإضافة / الإزالة):',
+                    'Popular Internal Medicine & Nephrology Lab Shortcuts:'
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
+                  <button
+                    key={panel.id}
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        investigations: addRequestedLabPanel(prev.investigations, panel.labs),
+                      }))
+                    }
+                    title={panel.labs.join(' + ')}
+                    className="px-2.5 py-1 rounded-xl bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-[10.5px] font-black transition-colors cursor-pointer"
+                  >
+                    + {panel.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_REQUESTED_LAB_SHORTCUTS.map((sc) => {
+                const isSelected = selectedRequestedLabKeys.has(normalizeLabName(sc.value));
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        investigations: toggleRequestedLab(prev.investigations, sc.value),
+                      }))
+                    }
+                    title={`${sc.value} — ${sc.hintAr}`}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                      isSelected
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                        : 'bg-white hover:bg-indigo-50 text-slate-800 border-indigo-200/80'
+                    }`}
+                  >
+                    <span>{isSelected ? '✓' : '+'}</span>
+                    <span>{sc.label}</span>
+                    <span
+                      className={`text-[9.5px] hidden sm:inline ${
+                        isSelected ? 'text-indigo-100' : 'text-slate-500 font-normal'
+                      }`}
+                    >
+                      ({sc.hintAr})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* قائمة التحاليل المطلوبة الفعلية (تسمع من وإلى الـ Need في الكشف) */}
+          {editableRequestedLabRows.length > 0 && (
+            <div className="space-y-1.5">
+              {editableRequestedLabRows.map((lab, idx) => (
+                <div
+                  key={lab.id || idx}
+                  className="flex items-center gap-2 p-2 rounded-2xl bg-white border border-indigo-100 hover:border-indigo-300 shadow-2xs transition-colors"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-indigo-700 text-white font-black text-xs font-mono flex items-center justify-center shrink-0">
+                    {idx + 1}.
+                  </span>
+                  <input
+                    type="text"
+                    dir="auto"
+                    value={lab.name}
+                    onFocus={() => setFocusedLabRowId(lab.id)}
+                    onChange={(e) => updateRequestedLabRow(lab.id, e.target.value)}
+                    onBlur={() => finalizeRequestedLabRow(lab.id)}
+                    placeholder={tr('اسم التحليل المطلوب...', 'Requested lab name...')}
+                    className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white font-bold text-sm text-black focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeRequestedLabRow(lab.id)}
+                    className="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    title={tr('حذف التحليل', 'Remove lab')}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* ملاحظات وإرشادات عامة للمريض (بنفس طريقة كتابة الأدوية والحفظ التلقائي للمرة القادمة) */}
         <div className="pt-4 border-t border-slate-100 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -2674,8 +2932,16 @@ export function PrescriptionView({
                 <div>
                   <h3 className="font-black text-base text-[#074C3A]">
                     {tr(
-                      `الروشتة تتطلب وجهين (وجه + ظهر نفس الورقة — ${items.length} أصناف)`,
-                      `Two-Sided Prescription Required (Front + Back — ${items.length} items)`
+                      requestedLabs.length > 0 && items.length <= RX_FRONT_PAGE_LIMIT
+                        ? `الروشتة تتطلب وجهين (وجه + ظهر: ${requestedLabs.length} تحاليل مطلوبة)`
+                        : requestedLabs.length > 0
+                        ? `الروشتة تتطلب وجهين (${items.length} أصناف + ${requestedLabs.length} تحاليل مطلوبة في الظهر)`
+                        : `الروشتة تتطلب وجهين (وجه + ظهر نفس الورقة — ${items.length} أصناف)`,
+                      requestedLabs.length > 0 && items.length <= RX_FRONT_PAGE_LIMIT
+                        ? `Two-Sided Prescription Required (Front + Back: ${requestedLabs.length} requested labs)`
+                        : requestedLabs.length > 0
+                        ? `Two-Sided Prescription Required (${items.length} drugs + ${requestedLabs.length} requested labs on back)`
+                        : `Two-Sided Prescription Required (Front + Back — ${items.length} items)`
                     )}
                   </h3>
                   <p className="text-xs text-slate-500 font-bold">
@@ -2877,10 +3143,11 @@ export function PrintablePrescriptionSlip({
     ? 'cursor-grab active:cursor-grabbing ring-1 ring-dashed ring-[#0B7B5E]/70 bg-emerald-50/40 rounded px-0.5 select-none'
     : '';
   const items = examData.prescriptionItems || [];
+  const requestedLabs = getNonEmptyRequestedLabs(examData.investigations);
 
   // تقسيم الأدوية: الوجه الأول يستوعب حتى 8 أدوية (من 10cm حتى 1.5cm من الأسفل)
-  // وما يزيد (أو التعليمات مع 8 أدوية) يُطبع في ظهر الورقة بدءاً من 3cm من الأعلى
-  const pages = splitPrescriptionPages(items, examData.treatmentNotes);
+  // وما يزيد (أو التعليمات مع 8 أدوية أو التحاليل المطلوبة) يُطبع في ظهر الورقة
+  const pages = splitPrescriptionPages(items, examData.treatmentNotes, requestedLabs);
 
   const visiblePages = pages
     .map((pageItems, originalIndex) => ({ pageItems, originalIndex }))
@@ -3019,7 +3286,16 @@ export function PrintablePrescriptionSlip({
       <div className="rx-print-wrapper" dir="ltr">
         {visiblePages.map(({ pageItems, originalIndex }, renderIdx) => {
           const isFirstPage = originalIndex === 0;
-          const isLastPage = originalIndex === pages.length - 1;
+          const showNotesHere = shouldShowNotesOnRxPage(
+            items.length,
+            originalIndex,
+            pages.length
+          );
+          const showRequestedLabsHere = shouldShowRequestedLabsOnRxPage(
+            requestedLabs.length,
+            originalIndex,
+            pages.length
+          );
           const isLastRenderedPage = renderIdx === visiblePages.length - 1;
 
           return (
@@ -3042,6 +3318,17 @@ export function PrintablePrescriptionSlip({
                 overflow: 'hidden',
               }}
             >
+              {!isFirstPage && (
+                <div
+                  dir="rtl"
+                  className="print:hidden pointer-events-none select-none absolute top-2 left-4 right-4 text-center"
+                >
+                  <span className="inline-block px-3 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
+                    ظهر الورقة (صفحة {originalIndex + 1} من {pages.length})
+                  </span>
+                </div>
+              )}
+
               {/* بيانات المريض في الوجه الأول فقط حسب الإحداثيات المليمترية الدقيقة */}
               {showGuides && (
                 <div className="print:hidden pointer-events-none select-none">
@@ -3340,14 +3627,55 @@ export function PrintablePrescriptionSlip({
                     })}
                   </div>
                 </div>
-              ) : isFirstPage ? (
+              ) : isFirstPage && requestedLabs.length === 0 ? (
                 <div style={{ paddingRight: '1.2cm' }} dir="ltr">
                   <p className="text-sm text-slate-400 italic">No medications prescribed.</p>
                 </div>
+              ) : isFirstPage && requestedLabs.length > 0 ? (
+                <div style={{ paddingRight: '2cm' }} dir="rtl" className="print:hidden">
+                  <p className="text-xs text-slate-400 font-bold">
+                    لا توجد أدوية بالوجه الأول — التحاليل المطلوبة ستُطبع في ظهر الورقة.
+                  </p>
+                </div>
               ) : null}
 
-              {/* ملاحظات العلاج الإضافية إن وجدت (تظهر في الصفحة الأخيرة مع هامش يمين 2cm) */}
-              {isLastPage && examData.treatmentNotes && (
+              {/* التحاليل المطلوبة في ظهر الورقة: تلي الأدوية المطبوعة في الظهر مباشرة وتُرقم بالعربية */}
+              {showRequestedLabsHere && (
+                <div
+                  dir="rtl"
+                  style={{
+                    paddingRight: '2cm',
+                    zoom: fontScale && fontScale !== 100 ? `${fontScale}%` : undefined,
+                  }}
+                  className={`${
+                    pageItems.length > 0
+                      ? 'mt-4 pt-2.5 border-t border-dotted border-black'
+                      : ''
+                  } text-right font-bold`}
+                >
+                  <div className="font-black text-black mb-1.5 text-[13.5px] underline underline-offset-4">
+                    التحاليل المطلوبة:
+                  </div>
+                  <ol className="space-y-1 list-none m-0 p-0">
+                    {requestedLabs.map((lab, labIdx) => (
+                      <li
+                        key={lab.id || `${lab.name}-${labIdx}`}
+                        className="flex items-baseline gap-1.5 text-right text-[12.5px] leading-5"
+                      >
+                        <span className="font-black text-black shrink-0 font-mono">
+                          {labIdx + 1}.
+                        </span>
+                        <span dir="auto" className="font-bold text-black">
+                          {lab.name}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              {/* ملاحظات العلاج الإضافية إن وجدت (تظهر في الوجه الأول إن اتسع، وإلا في ظهر الورقة) */}
+              {showNotesHere && examData.treatmentNotes && (
                 <div
                   dir="rtl"
                   style={{
@@ -3364,7 +3692,7 @@ export function PrintablePrescriptionSlip({
               )}
 
               {/* موعد الزيارة القادمة في أسفل الروشتة عند تحديده */}
-              {isLastPage && examData.followUpDate && examData.followUpDate.trim() && (
+              {showNotesHere && examData.followUpDate && examData.followUpDate.trim() && (
                 <div
                   dir="rtl"
                   style={{

@@ -59,6 +59,8 @@ export function BookingForm() {
       exemptionReason: '',
       attachments: [],
       notes: '',
+      bpSystolic: '',
+      bpDiastolic: '',
     },
     mode: 'onChange',
   });
@@ -216,6 +218,8 @@ export function BookingForm() {
         exemptionReason: data.isExempt ? data.exemptionReason : undefined,
         attachments: finalAttachments,
         notes: combinedNotes,
+        bpSystolic: data.bpSystolic?.trim() || undefined,
+        bpDiastolic: data.bpDiastolic?.trim() || undefined,
       };
 
       console.log('🚀 إرسال الـ Payload للخادم:', payload);

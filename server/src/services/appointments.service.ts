@@ -230,6 +230,8 @@ export class AppointmentsService {
       paymentStatus,
       isExempt,
       exemptionReason,
+      bpSystolic: dto.bpSystolic !== undefined && String(dto.bpSystolic).trim() ? String(dto.bpSystolic).trim() : null,
+      bpDiastolic: dto.bpDiastolic !== undefined && String(dto.bpDiastolic).trim() ? String(dto.bpDiastolic).trim() : null,
       notes: notes || null,
       attachments: normalizedAttachments,
       createdById: actor.id,
@@ -905,7 +907,10 @@ export class AppointmentsService {
         previousOperationsRelated: src.previousOperationsRelated || '',
         familyHistory: src.familyHistory || '',
         internalMed: {
-          vitals: {},
+          vitals: {
+            ...(appt.bpSystolic ? { bpSystolic: appt.bpSystolic } : {}),
+            ...(appt.bpDiastolic ? { bpDiastolic: appt.bpDiastolic } : {}),
+          },
           renalHistory: {
             dm: Boolean(prevRh.dm),
             dmDuration: prevRh.dmDuration || '',
@@ -1011,12 +1016,28 @@ export class AppointmentsService {
           fileNo: liveFileNo,
         };
       }
-      // ضبط تاريخ الكشف ليكون مطابقاً لتاريخ الموعد الفعلي clinicDate
-      if (visitJson.entExamination && appt.clinicDate) {
-        visitJson.entExamination.date = appt.clinicDate;
-        if (!visitJson.entExamination.activeEntryDate) {
-          visitJson.entExamination.activeEntryDate =
-            visitJson.entExamination.internalMed?.labs?.labDate || appt.clinicDate;
+      // ضبط تاريخ الكشف ليكون مطابقاً لتاريخ الموعد الفعلي clinicDate، ومزامنة ضغط الاستقبال إن لم يُعدل
+      if (visitJson.entExamination) {
+        if (appt.clinicDate) {
+          visitJson.entExamination.date = appt.clinicDate;
+          if (!visitJson.entExamination.activeEntryDate) {
+            visitJson.entExamination.activeEntryDate =
+              visitJson.entExamination.internalMed?.labs?.labDate || appt.clinicDate;
+          }
+        }
+        if (appt.bpSystolic || appt.bpDiastolic) {
+          const curIm = (visitJson.entExamination.internalMed || {}) as Record<string, any>;
+          const curVitals = (curIm.vitals || {}) as Record<string, any>;
+          if (!String(curVitals.bpSystolic || '').trim() && appt.bpSystolic) {
+            curVitals.bpSystolic = appt.bpSystolic;
+          }
+          if (!String(curVitals.bpDiastolic || '').trim() && appt.bpDiastolic) {
+            curVitals.bpDiastolic = appt.bpDiastolic;
+          }
+          visitJson.entExamination.internalMed = {
+            ...curIm,
+            vitals: curVitals,
+          };
         }
       }
 
@@ -1130,8 +1151,24 @@ export class AppointmentsService {
           Boolean(treatmentNotes.trim()) ||
           Object.values(vitals).some((v) => String(v || '').trim().length > 0) ||
           Object.values(labs).some((v) => String(v || '').trim().length > 0) ||
-          Boolean(systemic.clinicalExamSummary?.trim() || systemic.cvs?.trim() || systemic.chest?.trim() || systemic.abdomen?.trim()) ||
-          Boolean(ultrasound.summary?.trim()) ||
+          Boolean(
+            systemic.clinicalExamSummary?.trim() ||
+              systemic.head?.trim() ||
+              systemic.cvs?.trim() ||
+              systemic.chest?.trim() ||
+              systemic.abdomen?.trim() ||
+              systemic.arms?.trim() ||
+              systemic.legs?.trim() ||
+              systemic.kidneysNotes?.trim() ||
+              systemic.bodyDrawing ||
+              systemic.markedKidneys?.rt ||
+              systemic.markedKidneys?.lt
+          ) ||
+          Boolean(
+            ultrasound.summary?.trim() ||
+              ultrasound.rtKidney?.summary?.trim() ||
+              ultrasound.ltKidney?.summary?.trim()
+          ) ||
           sonarMedia.length > 0 ||
           rxItems.length > 0 ||
           datedEntries.length > 0 ||
@@ -1520,6 +1557,48 @@ export class AppointmentsService {
     if (dto.startTime !== undefined) appt.startTime = dto.startTime;
     if (dto.endTime !== undefined) appt.endTime = dto.endTime;
     if (dto.notes !== undefined) appt.notes = dto.notes;
+    if (dto.bpSystolic !== undefined) {
+      const cleanSys = String(dto.bpSystolic || '').trim();
+      appt.bpSystolic = cleanSys || undefined;
+    }
+    if (dto.bpDiastolic !== undefined) {
+      const cleanDia = String(dto.bpDiastolic || '').trim();
+      appt.bpDiastolic = cleanDia || undefined;
+    }
+    if (dto.bpSystolic !== undefined || dto.bpDiastolic !== undefined) {
+      const openVisit = await Visit.findOne({ appointmentId: appt.id, status: 'OPEN' });
+      if (openVisit) {
+        const ent = (openVisit.entExamination || {}) as Record<string, any>;
+        const im = (ent.internalMed || {}) as Record<string, any>;
+        const vitals = { ...(im.vitals || {}) } as Record<string, any>;
+        let changed = false;
+
+        if (dto.bpSystolic !== undefined) {
+          const prevSys = String(before.bpSystolic || '').trim();
+          const curSys = String(vitals.bpSystolic || '').trim();
+          if (!curSys || curSys === prevSys) {
+            vitals.bpSystolic = appt.bpSystolic || '';
+            changed = true;
+          }
+        }
+        if (dto.bpDiastolic !== undefined) {
+          const prevDia = String(before.bpDiastolic || '').trim();
+          const curDia = String(vitals.bpDiastolic || '').trim();
+          if (!curDia || curDia === prevDia) {
+            vitals.bpDiastolic = appt.bpDiastolic || '';
+            changed = true;
+          }
+        }
+        if (changed) {
+          openVisit.entExamination = {
+            ...ent,
+            internalMed: { ...im, vitals },
+          };
+          openVisit.markModified('entExamination');
+          await openVisit.save();
+        }
+      }
+    }
     if (dto.attachments !== undefined) {
       appt.attachments = Array.isArray(dto.attachments) ? dto.attachments : [];
     }

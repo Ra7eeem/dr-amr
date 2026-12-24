@@ -11,9 +11,10 @@ import {
   getExemptionReasonLabel,
 } from '../constants/booking.constant';
 import { useDoctorsQuery } from '../hooks/appointments.hook';
-import { AlertTriangle, Check, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, HeartPulse } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
+import { calculateBpStatus } from '@/features/examination/utils/nephrology-calculators';
 
 interface BookingSummaryPanelProps {
   isSubmitting?: boolean;
@@ -43,6 +44,9 @@ export function BookingSummaryPanel({ isSubmitting = false, onCancel }: BookingS
   const paidAmount = useWatch({ control, name: 'paidAmount' }) || 0;
   const isExempt = useWatch({ control, name: 'isExempt' });
   const exemptionReason = useWatch({ control, name: 'exemptionReason' });
+  const bpSystolic = useWatch({ control, name: 'bpSystolic' }) || '';
+  const bpDiastolic = useWatch({ control, name: 'bpDiastolic' }) || '';
+  const bpStatus = calculateBpStatus(bpSystolic, bpDiastolic);
 
   // جلب بيانات الأطباء من الكاش
   const { data: doctorsData } = useDoctorsQuery();
@@ -145,6 +149,25 @@ export function BookingSummaryPanel({ isSubmitting = false, onCancel }: BookingS
                 </span>
               </div>
             ) : null}
+
+            {(bpSystolic || bpDiastolic) && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] font-bold flex items-center justify-between gap-2 animate-in fade-in-50">
+                <span className="inline-flex items-center gap-1.5">
+                  <HeartPulse className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <span>{tr('ضغط الدم:', 'BP:')}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span dir="ltr" className="font-mono font-black">
+                    {bpSystolic || '?'}/{bpDiastolic || '?'} mmHg
+                  </span>
+                  {bpStatus && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] border ${bpStatus.badgeClass}`}>
+                      {isAr ? bpStatus.labelAr : bpStatus.labelEn}
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
 
             <hr className="border-slate-100 my-2" />
 

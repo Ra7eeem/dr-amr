@@ -47,6 +47,24 @@ export const bookingSchema = (t?: any) =>
       // 5. المرفقات والملاحظات (غير مقيد بعدد معين مع دعم الصور و PDF)
       attachments: z.array(z.any()),
       notes: z.string(),
+
+      // 6. قياس ضغط الدم بالاستقبال (اختياري)
+      bpSystolic: z
+        .string()
+        .trim()
+        .optional()
+        .refine(
+          (val) => !val || (/^\d{2,3}$/.test(val) && Number(val) >= 40 && Number(val) <= 300),
+          t?.('bpSystolicInvalid') || 'أدخل قيمة صحيحة للضغط الانقباضي (40 - 300)'
+        ),
+      bpDiastolic: z
+        .string()
+        .trim()
+        .optional()
+        .refine(
+          (val) => !val || (/^\d{2,3}$/.test(val) && Number(val) >= 20 && Number(val) <= 200),
+          t?.('bpDiastolicInvalid') || 'أدخل قيمة صحيحة للضغط الانبساطي (20 - 200)'
+        ),
     })
     .refine(
       (data) => {

@@ -140,6 +140,10 @@ export interface CreateAppointmentPayload {
   /** ملاحظات إضافية على الحجز */
   notes?: string;
 
+  /** قياس ضغط الدم الانقباضي والانبساطي في الاستقبال (يسمع تلقائياً عند الطبيب) */
+  bpSystolic?: string;
+  bpDiastolic?: string;
+
   /** معرف الطبيب المعالج (اختياري - يعتمد الطبيب النشط تلقائياً إذا لم يُحدد) */
   doctorId: string;
 

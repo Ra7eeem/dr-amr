@@ -116,7 +116,19 @@ export interface DatedClinicalEntry {
   complaint?: string;
   historyOfPresentIllness?: string;
   clinicalExamSummary?: string;
+  bodyExam?: {
+    head?: string;
+    chest?: string;
+    abdomen?: string;
+    arms?: string;
+    legs?: string;
+    kidneysNotes?: string;
+    markedKidneys?: { rt?: boolean; lt?: boolean };
+    bodyDrawing?: string;
+  };
   ultrasoundSummary?: string;
+  rtKidneySummary?: string;
+  ltKidneySummary?: string;
   diagnosis?: string;
   treatmentNotes?: string;
   followUpDate?: string;
@@ -247,6 +259,16 @@ export interface RenalRiskHistory {
 export interface SystemicExamData {
   clinicalExamSummary?: string;
   generalAppearance?: string;
+  head?: string;
+  arms?: string;
+  legs?: string;
+  kidneysNotes?: string;
+  markedKidneys?: {
+    rt?: boolean;
+    lt?: boolean;
+  };
+  bodyDrawing?: string;
+  bodyDrawingHistory?: DrawingSnapshot[];
   pallor?: boolean;
   jaundice?: boolean;
   cyanosis?: boolean;
@@ -310,6 +332,7 @@ export interface KidneyUltrasoundSide {
   cmd?: 'Preserved' | 'Poor' | 'Lost';
   hydronephrosis?: 'None' | 'Mild (G1)' | 'Moderate (G2)' | 'Marked (G3-4)';
   stonesOrCysts?: string;
+  summary?: string;
 }
 
 export interface UltrasoundReportData {

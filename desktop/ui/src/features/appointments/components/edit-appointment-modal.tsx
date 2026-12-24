@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, User, Stethoscope, DollarSign, Calendar, Clock, Trash2, AlertCircle } from 'lucide-react';
+import { X, CheckCircle2, User, Stethoscope, DollarSign, Calendar, Clock, Trash2, AlertCircle, HeartPulse } from 'lucide-react';
 import { toast } from 'sonner';
 import { updateAppointmentAction, deleteAppointmentAction } from '../apis/appointment.action';
 import { useDoctorsQuery } from '../hooks/appointments.hook';
@@ -26,6 +26,8 @@ interface EditAppointmentModalProps {
     remainingAmount: number;
     notes?: string;
     startTime?: string;
+    bpSystolic?: string;
+    bpDiastolic?: string;
   };
   onSuccess?: () => void;
 }
@@ -48,6 +50,8 @@ export function EditAppointmentModal({
   const [totalAmount, setTotalAmount] = useState<number>(appointment.totalAmount || 0);
   const [paidAmount, setPaidAmount] = useState<number>(appointment.paidAmount || 0);
   const [notes, setNotes] = useState(appointment.notes || '');
+  const [bpSystolic, setBpSystolic] = useState(appointment.bpSystolic || '');
+  const [bpDiastolic, setBpDiastolic] = useState(appointment.bpDiastolic || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -57,6 +61,8 @@ export function EditAppointmentModal({
     setTotalAmount(appointment.totalAmount || 0);
     setPaidAmount(appointment.paidAmount || 0);
     setNotes(appointment.notes || '');
+    setBpSystolic(appointment.bpSystolic || '');
+    setBpDiastolic(appointment.bpDiastolic || '');
     if (isOpen) {
       void syncPricingFromServer();
     }
@@ -74,6 +80,8 @@ export function EditAppointmentModal({
         totalAmount: Number(totalAmount),
         paidAmount: Number(paidAmount),
         notes,
+        bpSystolic: bpSystolic.trim(),
+        bpDiastolic: bpDiastolic.trim(),
       });
 
       if (res.status) {
@@ -249,6 +257,41 @@ export function EditAppointmentModal({
                 onChange={(e) => setPaidAmount(e.target.value === '' ? 0 : Number(e.target.value))}
                 placeholder="0"
                 className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0B7B5E]"
+              />
+            </div>
+          </div>
+
+          {/* قياس ضغط الدم بالاستقبال */}
+          <div className="p-3 rounded-2xl bg-rose-50/60 border border-rose-200/80 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-rose-950">
+              <HeartPulse className="w-4 h-4 text-rose-600" />
+              <span>{tr('قياس ضغط الدم بالاستقبال (يظهر عند الدكتور):', 'Reception Blood Pressure (syncs to doctor):')}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2" dir="ltr">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={bpSystolic}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw.includes('/')) {
+                    const [s, d] = raw.split('/');
+                    setBpSystolic(s.replace(/[^\d]/g, '').slice(0, 3));
+                    if (d !== undefined) setBpDiastolic(d.replace(/[^\d]/g, '').slice(0, 3));
+                    return;
+                  }
+                  setBpSystolic(raw.replace(/[^\d]/g, '').slice(0, 3));
+                }}
+                placeholder="Sys (120)"
+                className="w-full h-10 px-3 rounded-xl border border-rose-200 bg-white text-xs font-mono font-black text-slate-800 focus:outline-none focus:border-rose-500"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={bpDiastolic}
+                onChange={(e) => setBpDiastolic(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+                placeholder="Dia (80)"
+                className="w-full h-10 px-3 rounded-xl border border-rose-200 bg-white text-xs font-mono font-black text-slate-800 focus:outline-none focus:border-rose-500"
               />
             </div>
           </div>

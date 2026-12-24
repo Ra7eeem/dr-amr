@@ -149,7 +149,12 @@ export function useClinicRealtime() {
 
         socket.on('appointment:created', handleRefresh);
 
-        socket.on('appointment:updated', handleRefresh);
+        socket.on('appointment:updated', (payload: any) => {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('clinic:appointment-updated', { detail: payload }));
+          }
+          handleRefresh(payload);
+        });
 
         socket.on('patient:updated', (payload: any) => {
           if (typeof window !== 'undefined') {

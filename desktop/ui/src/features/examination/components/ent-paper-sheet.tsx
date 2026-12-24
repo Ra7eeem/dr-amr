@@ -49,7 +49,18 @@ import {
   NORMAL_ULTRASOUND_REPORT,
   QUICK_SYMPTOM_CHIPS,
 } from '../utils/nephrology-calculators';
+import {
+  QUICK_REQUESTED_LAB_PANELS,
+  QUICK_REQUESTED_LAB_SHORTCUTS,
+  addRequestedLabPanel,
+  getEditableRequestedLabs,
+  getNonEmptyRequestedLabs,
+  normalizeLabName,
+  syncInvestigationsNeedList,
+  toggleRequestedLab,
+} from '../utils/requested-labs';
 import { SonarLiveHub } from './sonar-live-hub';
+import { BodyExaminationDiagram } from './body-examination-diagram';
 import { SonarWatchFile, SonarWatchState } from '../hooks/use-sonar-watcher';
 
 interface EntPaperSheetProps {
@@ -57,6 +68,7 @@ interface EntPaperSheetProps {
   patient: any;
   doctor?: any;
   previousVisits?: PreviousVisitSummary[];
+  receptionBp?: { bpSystolic?: string; bpDiastolic?: string };
   onChange: (updater: (prev: EntExaminationData) => EntExaminationData) => void;
   onFileNoCommit?: (nextFileNo: string) => void;
   onRequestQuickSave?: () => void;
@@ -121,7 +133,25 @@ function hasAnyClinicalTextOrNumbers(
   if (String(ex.complaint || '').trim()) return true;
   if (String(ex.historyOfPresentIllness || '').trim()) return true;
   if (String(im.systemic?.clinicalExamSummary || '').trim()) return true;
-  if (String(im.ultrasound?.summary || '').trim()) return true;
+  if (
+    String(im.systemic?.head || '').trim() ||
+    String(im.systemic?.chest || '').trim() ||
+    String(im.systemic?.abdomen || '').trim() ||
+    String(im.systemic?.arms || '').trim() ||
+    String(im.systemic?.legs || '').trim() ||
+    String(im.systemic?.kidneysNotes || '').trim() ||
+    Boolean(im.systemic?.bodyDrawing) ||
+    Boolean(im.systemic?.markedKidneys?.rt || im.systemic?.markedKidneys?.lt)
+  ) {
+    return true;
+  }
+  if (
+    String(im.ultrasound?.summary || '').trim() ||
+    String(im.ultrasound?.rtKidney?.summary || '').trim() ||
+    String(im.ultrasound?.ltKidney?.summary || '').trim()
+  ) {
+    return true;
+  }
   if (String(ex.diagnosis || '').trim()) return true;
   if (String(ex.treatmentNotes || '').trim()) return true;
   if (String(ex.followUpDate || '').trim()) return true;
@@ -358,6 +388,7 @@ export function EntPaperSheet({
   patient,
   doctor,
   previousVisits = [],
+  receptionBp,
   onChange,
   onFileNoCommit,
   onRequestQuickSave,
@@ -656,10 +687,28 @@ export function EntPaperSheet({
         historyOfPresentIllness: entry.historyOfPresentIllness,
         vitals: entry.vitals,
         labs: entry.labs,
-        systemic: entry.clinicalExamSummary
-          ? { clinicalExamSummary: entry.clinicalExamSummary }
-          : undefined,
-        ultrasound: entry.ultrasoundSummary ? { summary: entry.ultrasoundSummary } : undefined,
+        systemic:
+          entry.clinicalExamSummary || entry.bodyExam
+            ? {
+                clinicalExamSummary: entry.clinicalExamSummary,
+                head: entry.bodyExam?.head,
+                chest: entry.bodyExam?.chest,
+                abdomen: entry.bodyExam?.abdomen,
+                arms: entry.bodyExam?.arms,
+                legs: entry.bodyExam?.legs,
+                kidneysNotes: entry.bodyExam?.kidneysNotes,
+                markedKidneys: entry.bodyExam?.markedKidneys,
+                bodyDrawing: entry.bodyExam?.bodyDrawing,
+              }
+            : undefined,
+        ultrasound:
+          entry.ultrasoundSummary || entry.rtKidneySummary || entry.ltKidneySummary
+            ? {
+                summary: entry.ultrasoundSummary,
+                rtKidney: entry.rtKidneySummary ? { summary: entry.rtKidneySummary } : undefined,
+                ltKidney: entry.ltKidneySummary ? { summary: entry.ltKidneySummary } : undefined,
+              }
+            : undefined,
         sonarMedia: Array.isArray(entry.sonarMedia) ? entry.sonarMedia : undefined,
         diagnosis: entry.diagnosis,
         treatmentNotes: entry.treatmentNotes,
@@ -695,7 +744,14 @@ export function EntPaperSheet({
               sub.complaint?.trim() ||
                 sub.diagnosis?.trim() ||
                 sub.clinicalExamSummary?.trim() ||
+                sub.bodyExam?.head?.trim() ||
+                sub.bodyExam?.chest?.trim() ||
+                sub.bodyExam?.abdomen?.trim() ||
+                sub.bodyExam?.arms?.trim() ||
+                sub.bodyExam?.legs?.trim() ||
                 sub.ultrasoundSummary?.trim() ||
+                sub.rtKidneySummary?.trim() ||
+                sub.ltKidneySummary?.trim() ||
                 sub.treatmentNotes?.trim() ||
                 (Array.isArray(sub.sonarMedia) && sub.sonarMedia.length > 0)
             );
@@ -710,10 +766,28 @@ export function EntPaperSheet({
             historyOfPresentIllness: sub.historyOfPresentIllness,
             vitals: sub.vitals,
             labs: sub.labs,
-            systemic: sub.clinicalExamSummary
-              ? { clinicalExamSummary: sub.clinicalExamSummary }
-              : undefined,
-            ultrasound: sub.ultrasoundSummary ? { summary: sub.ultrasoundSummary } : undefined,
+            systemic:
+              sub.clinicalExamSummary || sub.bodyExam
+                ? {
+                    clinicalExamSummary: sub.clinicalExamSummary,
+                    head: sub.bodyExam?.head,
+                    chest: sub.bodyExam?.chest,
+                    abdomen: sub.bodyExam?.abdomen,
+                    arms: sub.bodyExam?.arms,
+                    legs: sub.bodyExam?.legs,
+                    kidneysNotes: sub.bodyExam?.kidneysNotes,
+                    markedKidneys: sub.bodyExam?.markedKidneys,
+                    bodyDrawing: sub.bodyExam?.bodyDrawing,
+                  }
+                : undefined,
+            ultrasound:
+              sub.ultrasoundSummary || sub.rtKidneySummary || sub.ltKidneySummary
+                ? {
+                    summary: sub.ultrasoundSummary,
+                    rtKidney: sub.rtKidneySummary ? { summary: sub.rtKidneySummary } : undefined,
+                    ltKidney: sub.ltKidneySummary ? { summary: sub.ltKidneySummary } : undefined,
+                  }
+                : undefined,
             sonarMedia: Array.isArray(sub.sonarMedia) ? sub.sonarMedia : undefined,
             diagnosis: sub.diagnosis,
             treatmentNotes: sub.treatmentNotes,
@@ -1020,7 +1094,19 @@ export function EntPaperSheet({
               complaint: prev.complaint || '',
               historyOfPresentIllness: prev.historyOfPresentIllness || '',
               clinicalExamSummary: baseIm.systemic?.clinicalExamSummary || '',
+              bodyExam: {
+                head: baseIm.systemic?.head || '',
+                chest: baseIm.systemic?.chest || '',
+                abdomen: baseIm.systemic?.abdomen || '',
+                arms: baseIm.systemic?.arms || '',
+                legs: baseIm.systemic?.legs || '',
+                kidneysNotes: baseIm.systemic?.kidneysNotes || '',
+                markedKidneys: baseIm.systemic?.markedKidneys,
+                bodyDrawing: baseIm.systemic?.bodyDrawing,
+              },
               ultrasoundSummary: baseIm.ultrasound?.summary || '',
+              rtKidneySummary: baseIm.ultrasound?.rtKidney?.summary || '',
+              ltKidneySummary: baseIm.ultrasound?.ltKidney?.summary || '',
               diagnosis: prev.diagnosis || '',
               treatmentNotes: prev.treatmentNotes || '',
               followUpDate: prev.followUpDate || '',
@@ -1071,11 +1157,22 @@ export function EntPaperSheet({
             ascites: 'None',
             renalAngleTenderness: 'None',
             clinicalExamSummary: '',
+            head: '',
+            chest: '',
+            abdomen: '',
+            arms: '',
+            legs: '',
+            kidneysNotes: '',
+            markedKidneys: {},
+            bodyDrawing: '',
+            bodyDrawingHistory: baseIm.systemic?.bodyDrawingHistory || [],
           },
           labs: { labDate: today },
           ultrasound: {
             ...baseIm.ultrasound,
             summary: '',
+            rtKidney: { ...(baseIm.ultrasound?.rtKidney || {}), summary: '' },
+            ltKidney: { ...(baseIm.ultrasound?.ltKidney || {}), summary: '' },
           },
         },
       };
@@ -1285,16 +1382,11 @@ export function EntPaperSheet({
           },
         ];
 
-  const needList =
-    examData.investigations?.needList && examData.investigations.needList.length > 0
-      ? examData.investigations.needList
-      : [
-          {
-            id: 'n1',
-            name: examData.investigations?.need || '',
-            revealed: examData.investigations?.needRevealed || '',
-          },
-        ];
+  const needList = getEditableRequestedLabs(examData.investigations);
+  const nonEmptyNeedLabs = getNonEmptyRequestedLabs(examData.investigations);
+  const selectedNeedLabKeys = new Set(
+    nonEmptyNeedLabs.map((item) => normalizeLabName(item.name))
+  );
 
   const updateInvList = (
     which: 'presentList' | 'needList',
@@ -1302,7 +1394,10 @@ export function EntPaperSheet({
   ) => {
     onChange((prev) => ({
       ...prev,
-      investigations: { ...prev.investigations, [which]: updated },
+      investigations:
+        which === 'needList'
+          ? syncInvestigationsNeedList(prev.investigations, updated)
+          : { ...prev.investigations, [which]: updated },
     }));
   };
 
@@ -1630,6 +1725,15 @@ export function EntPaperSheet({
                     className={`text-[10px] font-black px-1.5 py-0.5 rounded-full border ${bpResult.badgeClass}`}
                   >
                     {bpResult.labelAr}
+                  </span>
+                )}
+                {(receptionBp?.bpSystolic || receptionBp?.bpDiastolic) && (
+                  <span
+                    dir="ltr"
+                    className="text-[10px] font-mono font-black px-2 py-0.5 rounded-full bg-rose-100/80 text-rose-900 border border-rose-300"
+                    title="تم قياس هذا الضغط في صالة الاستقبال أثناء الحجز"
+                  >
+                    ضغط الاستقبال: {receptionBp.bpSystolic || '?'}/{receptionBp.bpDiastolic || '?'}
                   </span>
                 )}
                 {bmiResult && (
@@ -2164,29 +2268,143 @@ export function EntPaperSheet({
                     onClick={() => setShowDetailedExam((v) => !v)}
                     className="text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
                   >
-                    {showDetailedExam ? 'إخفاء الأجهزة ▲' : '+ CVS/Chest/Abd'}
+                    {showDetailedExam ? 'إخفاء التفاصيل ▲' : '+ CVS / AVF / CNS'}
                   </button>
                 </div>
               )}
             </div>
 
+            {/* خريطة الجسم التفاعلية مع تفاصيل اليمين (الرأس/الصدر/البطن) والشمال (الإيدين/الرجل) وعلامة الكلى */}
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_258px_minmax(0,1fr)] gap-3 items-start pt-1">
+              {/* العمود الأيمن (في RTL): الرأس + الصدر + البطن */}
+              <div className="space-y-2">
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-emerald-950 block">
+                    الرأس والرقبة (Head &amp; Neck):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.head || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('head', v)}
+                    placeholder="تفاصيل الرأس، الوجه، العينين، والرقبة..."
+                    baseFontSize={12}
+                  />
+                </div>
+
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-emerald-950 block">
+                    الصدر والقلب (Chest &amp; CVS):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.chest || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('chest', v)}
+                    placeholder="تفاصيل الصدر، التنفس، وأصوات القلب..."
+                    baseFontSize={12}
+                  />
+                </div>
+
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-emerald-950 block">
+                    البطن (Abdomen):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.abdomen || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('abdomen', v)}
+                    placeholder="تفاصيل البطن، الكبد، الطحال، أو الألم..."
+                    baseFontSize={12}
+                  />
+                </div>
+              </div>
+
+              {/* العمود الأوسط: صورة الشخص التفاعلية + القلم + علامة الكلى */}
+              <div className="flex justify-center">
+                <BodyExaminationDiagram
+                  drawing={internalMed.systemic.bodyDrawing}
+                  onSaveDrawing={(dataUrl) => setSystemic('bodyDrawing', dataUrl)}
+                  drawingHistory={internalMed.systemic.bodyDrawingHistory || []}
+                  onAddSnapshot={(snapshot) =>
+                    setSystemic('bodyDrawingHistory', [
+                      ...(internalMed.systemic.bodyDrawingHistory || []),
+                      snapshot,
+                    ])
+                  }
+                  markedKidneys={internalMed.systemic.markedKidneys}
+                  onToggleKidney={(side) => {
+                    const cur = internalMed.systemic.markedKidneys || {};
+                    setSystemic('markedKidneys', { ...cur, [side]: !cur[side] });
+                  }}
+                  readOnly={isPrintOnly}
+                />
+              </div>
+
+              {/* العمود الأيسر (في RTL): الإيدين + الرجلين + ملاحظات الكلى */}
+              <div className="space-y-2">
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-emerald-950 block">
+                    الإيدين / الأطراف العلوية (Arms &amp; Hands):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.arms || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('arms', v)}
+                    placeholder="تفاصيل الإيدين، النبض، التورم، أو الوصلة الشريانية..."
+                    baseFontSize={12}
+                  />
+                </div>
+
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-emerald-950 block">
+                    الرجلين / الأطراف السفلية (Legs &amp; Feet):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.legs || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('legs', v)}
+                    placeholder="تفاصيل الرجلين، التورم، النبض، أو القدم السكري..."
+                    baseFontSize={12}
+                  />
+                </div>
+
+                <div className="space-y-0.5">
+                  <span className="text-[10.5px] font-black text-rose-900 block">
+                    ملاحظات الكلى بالفحص (Kidneys Exam):
+                  </span>
+                  <PaperTextarea
+                    rows={2}
+                    value={internalMed.systemic.kidneysNotes || ''}
+                    readOnly={isPrintOnly}
+                    onChange={(v) => setSystemic('kidneysNotes', v)}
+                    placeholder="ألم بالجنب، Renal angle tenderness..."
+                    baseFontSize={12}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="space-y-0.5">
               <span className="text-[10.5px] font-black text-slate-600 block">
-                ملخص الفحص الإكلينيكي:
+                ملخص الفحص الإكلينيكي العام:
               </span>
               <PaperTextarea
                 rows={1}
                 value={internalMed.systemic.clinicalExamSummary || ''}
                 readOnly={isPrintOnly}
                 onChange={(val) => setSystemic('clinicalExamSummary', val)}
-                placeholder="ملخص الفحص الإكلينيكي (أو اضغط فحص طبيعي ✓)..."
+                placeholder="ملخص الفحص الإكلينيكي العام (أو اضغط فحص طبيعي ✓)..."
               />
             </div>
 
             {showDetailedExam && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs">
                 <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">القلب (CVS):</span>
+                  <span className="text-[10.5px] font-black text-slate-700 block">القلب تفصيلاً (CVS):</span>
                   <PaperTextarea
                     rows={1}
                     value={internalMed.systemic.cvs || ''}
@@ -2197,29 +2415,7 @@ export function EntPaperSheet({
                   />
                 </div>
                 <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">الصدر (Chest):</span>
-                  <PaperTextarea
-                    rows={1}
-                    value={internalMed.systemic.chest || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('chest', v)}
-                    placeholder="Air entry, crepitations..."
-                    baseFontSize={12}
-                  />
-                </div>
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">البطن والكلى (Abdomen):</span>
-                  <PaperTextarea
-                    rows={1}
-                    value={internalMed.systemic.abdomen || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('abdomen', v)}
-                    placeholder="Soft, liver/spleen..."
-                    baseFontSize={12}
-                  />
-                </div>
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">الوصلة الوعائية والأطراف (AVF / CNS):</span>
+                  <span className="text-[10.5px] font-black text-slate-700 block">الوصلة الوعائية والأعصاب (AVF / CNS):</span>
                   <PaperTextarea
                     rows={1}
                     value={internalMed.systemic.avfExam || ''}
@@ -2371,98 +2567,186 @@ export function EntPaperSheet({
                   <MetricBox label="LDL / TG" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
                   <MetricBox label="Pus / RBC" value={internalMed.labs.urinePus} onChange={(v) => setLab('urinePus', v)} placeholder="2-4" readOnly={isPrintOnly} />
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-700">فحوصات حاضرة:</span>
-                      {!isPrintOnly && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateInvList('presentList', [
-                              ...presentList,
-                              { id: 'p_' + Date.now(), name: '', revealed: '' },
-                            ])
-                          }
-                          className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer"
-                        >
-                          + إضافة
-                        </button>
-                      )}
-                    </div>
-                    {presentList.map((item, idx) => (
-                      <div key={item.id || idx} className="grid grid-cols-2 gap-1.5">
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[10px] font-black text-slate-600">اسم الفحص:</span>
-                          <input
-                            type="text"
-                            value={item.name || ''}
-                            onChange={(e) => {
-                              const next = [...presentList];
-                              next[idx] = { ...next[idx], name: e.target.value };
-                              updateInvList('presentList', next);
-                            }}
-                            placeholder="اسم الفحص..."
-                            className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[10px] font-black text-slate-600">النتيجة:</span>
-                          <input
-                            type="text"
-                            value={item.revealed || ''}
-                            onChange={(e) => {
-                              const next = [...presentList];
-                              next[idx] = { ...next[idx], revealed: e.target.value };
-                              updateInvList('presentList', next);
-                            }}
-                            placeholder="النتيجة..."
-                            className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
-                          />
-                        </label>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-700">فحوصات مطلوبة:</span>
-                      {!isPrintOnly && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateInvList('needList', [
-                              ...needList,
-                              { id: 'n_' + Date.now(), name: '', revealed: '' },
-                            ])
-                          }
-                          className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer"
-                        >
-                          + إضافة
-                        </button>
-                      )}
-                    </div>
-                    {needList.map((item, idx) => (
-                      <label key={item.id || idx} className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-black text-slate-600">الفحص المطلوب:</span>
-                        <input
-                          type="text"
-                          value={item.name || ''}
-                          onChange={(e) => {
-                            const next = [...needList];
-                            next[idx] = { ...next[idx], name: e.target.value };
-                            updateInvList('needList', next);
-                          }}
-                          placeholder="اسم الفحص المطلوب..."
-                          className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </div>
               </div>
             )}
+
+            <div className="pt-1.5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">فحوصات حاضرة (Present):</span>
+                  {!isPrintOnly && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateInvList('presentList', [
+                          ...presentList,
+                          { id: 'p_' + Date.now(), name: '', revealed: '' },
+                        ])
+                      }
+                      className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer print:hidden"
+                    >
+                      + إضافة
+                    </button>
+                  )}
+                </div>
+                {presentList.map((item, idx) => (
+                  <div key={item.id || idx} className="grid grid-cols-2 gap-1.5">
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] font-black text-slate-600">اسم الفحص:</span>
+                      <input
+                        type="text"
+                        value={item.name || ''}
+                        onChange={(e) => {
+                          const next = [...presentList];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          updateInvList('presentList', next);
+                        }}
+                        placeholder="اسم الفحص..."
+                        readOnly={isPrintOnly}
+                        className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] font-black text-slate-600">النتيجة:</span>
+                      <input
+                        type="text"
+                        value={item.revealed || ''}
+                        onChange={(e) => {
+                          const next = [...presentList];
+                          next[idx] = { ...next[idx], revealed: e.target.value };
+                          updateInvList('presentList', next);
+                        }}
+                        placeholder="النتيجة..."
+                        readOnly={isPrintOnly}
+                        className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/25 p-2 print:border-0 print:bg-transparent print:p-0">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-black text-indigo-950">
+                      فحوصات مطلوبة (Need):
+                    </span>
+                    {!isPrintOnly && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#0B7B5E] border border-emerald-200 print:hidden">
+                        تتحول تلقائياً لظهر الروشتة ({nonEmptyNeedLabs.length})
+                      </span>
+                    )}
+                  </div>
+                  {!isPrintOnly && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateInvList('needList', [
+                          ...needList,
+                          { id: 'n_' + Date.now(), name: '', revealed: '' },
+                        ])
+                      }
+                      className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer print:hidden"
+                    >
+                      + إضافة خانة
+                    </button>
+                  )}
+                </div>
+
+                {!isPrintOnly && (
+                  <div className="space-y-1 print:hidden">
+                    <div className="flex flex-wrap gap-1">
+                      {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
+                        <button
+                          key={panel.id}
+                          type="button"
+                          onClick={() =>
+                            onChange((prev) => ({
+                              ...prev,
+                              investigations: addRequestedLabPanel(
+                                prev.investigations,
+                                panel.labs
+                              ),
+                            }))
+                          }
+                          title={panel.labs.join(' + ')}
+                          className="px-2 py-0.5 rounded-lg bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-[10px] font-black transition-colors cursor-pointer"
+                        >
+                          + {panel.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {QUICK_REQUESTED_LAB_SHORTCUTS.map((sc) => {
+                        const isSelected = selectedNeedLabKeys.has(
+                          normalizeLabName(sc.value)
+                        );
+                        return (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() =>
+                              onChange((prev) => ({
+                                ...prev,
+                                investigations: toggleRequestedLab(
+                                  prev.investigations,
+                                  sc.value
+                                ),
+                              }))
+                            }
+                            title={`${sc.value} — ${sc.hintAr}`}
+                            className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-bold transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0B7B5E] text-white border-[#0B7B5E] shadow-2xs'
+                                : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {isSelected ? '✓ ' : '+ '}
+                            {sc.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  {(isPrintOnly ? nonEmptyNeedLabs : needList).map((item, idx) => (
+                    <div key={item.id || idx} className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-black text-indigo-800 font-mono w-5 text-center shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={item.name || ''}
+                        onChange={(e) => {
+                          const next = [...needList];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          updateInvList('needList', next);
+                        }}
+                        placeholder="اسم الفحص المطلوب (يُطبع في ظهر الروشتة)..."
+                        readOnly={isPrintOnly}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-bold text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                      />
+                      {!isPrintOnly && (needList.length > 1 || Boolean(item.name?.trim())) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = needList.filter((_, i) => i !== idx);
+                            updateInvList('needList', next);
+                          }}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer print:hidden"
+                          title="حذف الفحص"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
 
             {/* جدول التحاليل السابقة بالتاريخ (ملموم: تحاليل فقط بدون تكرار) */}
             {labsHistoryRows.length > 0 && (
@@ -2660,6 +2944,37 @@ export function EntPaperSheet({
               onMarkSeen={sonarWatcher.markSeen}
             />
           )}
+
+          {/* ملخص الكلى اليمين والكلى الشمال بالسونار (ظاهر دائماً للكتابة السريعة) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-0.5">
+            <div className="rounded-xl border border-cyan-200/80 bg-cyan-50/30 p-2 space-y-1">
+              <span className="text-[10.5px] font-black text-cyan-950 block">
+                ملخص الكلى اليمين (Rt Kidney Summary):
+              </span>
+              <PaperTextarea
+                rows={2}
+                value={internalMed.ultrasound.rtKidney?.summary || ''}
+                readOnly={isPrintOnly}
+                onChange={(val) => setKidneyUs('rtKidney', 'summary', val)}
+                placeholder="اكتب ملخص سونار الكلى اليمين (الحجم، الصدى، الحصوات، الاحتقان)..."
+                baseFontSize={12}
+              />
+            </div>
+
+            <div className="rounded-xl border border-cyan-200/80 bg-cyan-50/30 p-2 space-y-1">
+              <span className="text-[10.5px] font-black text-cyan-950 block">
+                ملخص الكلى الشمال (Lt Kidney Summary):
+              </span>
+              <PaperTextarea
+                rows={2}
+                value={internalMed.ultrasound.ltKidney?.summary || ''}
+                readOnly={isPrintOnly}
+                onChange={(val) => setKidneyUs('ltKidney', 'summary', val)}
+                placeholder="اكتب ملخص سونار الكلى الشمال (الحجم، الصدى، الحصوات، الاحتقان)..."
+                baseFontSize={12}
+              />
+            </div>
+          </div>
 
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3005,6 +3320,14 @@ export function EntPaperSheet({
                           </div>
                         )}
                         {(card.systemic?.clinicalExamSummary ||
+                          card.systemic?.head ||
+                          card.systemic?.chest ||
+                          card.systemic?.abdomen ||
+                          card.systemic?.arms ||
+                          card.systemic?.legs ||
+                          card.systemic?.kidneysNotes ||
+                          card.systemic?.markedKidneys?.rt ||
+                          card.systemic?.markedKidneys?.lt ||
                           card.systemic?.pallor ||
                           card.systemic?.jaundice ||
                           (card.systemic?.edemaGrade && card.systemic.edemaGrade !== 'None')) && (
@@ -3016,16 +3339,43 @@ export function EntPaperSheet({
                               card.systemic?.edemaGrade && card.systemic.edemaGrade !== 'None'
                                 ? `Edema ${card.systemic.edemaGrade}`
                                 : '',
+                              card.systemic?.head ? `الرأس: ${card.systemic.head}` : '',
+                              card.systemic?.chest ? `الصدر: ${card.systemic.chest}` : '',
+                              card.systemic?.abdomen ? `البطن: ${card.systemic.abdomen}` : '',
+                              card.systemic?.arms ? `الإيدين: ${card.systemic.arms}` : '',
+                              card.systemic?.legs ? `الرجلين: ${card.systemic.legs}` : '',
+                              card.systemic?.markedKidneys?.rt || card.systemic?.markedKidneys?.lt
+                                ? `تأشير الكلى: ${[
+                                    card.systemic?.markedKidneys?.rt ? 'اليمنى' : '',
+                                    card.systemic?.markedKidneys?.lt ? 'اليسرى' : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' + ')}`
+                                : '',
+                              card.systemic?.kidneysNotes ? `الكلى: ${card.systemic.kidneysNotes}` : '',
                               card.systemic?.clinicalExamSummary || '',
                             ]
                               .filter(Boolean)
                               .join(' · ')}
                           </div>
                         )}
-                        {(card.ultrasound?.summary || (card.sonarMedia?.length || 0) > 0) && (
+                        {(card.ultrasound?.summary ||
+                          card.ultrasound?.rtKidney?.summary ||
+                          card.ultrasound?.ltKidney?.summary ||
+                          (card.sonarMedia?.length || 0) > 0) && (
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <strong className="text-cyan-900">السونار:</strong>
+                              {card.ultrasound?.rtKidney?.summary && (
+                                <span>
+                                  <strong>الكلى اليمين:</strong> {card.ultrasound.rtKidney.summary}
+                                </span>
+                              )}
+                              {card.ultrasound?.ltKidney?.summary && (
+                                <span>
+                                  <strong>الكلى الشمال:</strong> {card.ultrasound.ltKidney.summary}
+                                </span>
+                              )}
                               {card.ultrasound?.summary && <span>{card.ultrasound.summary}</span>}
                               {(card.sonarMedia?.length || 0) > 0 &&
                                 !isPrintOnly &&
