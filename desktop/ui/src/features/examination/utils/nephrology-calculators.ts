@@ -35,9 +35,60 @@ export interface ClinicalRedFlag {
   textEn: string;
 }
 
+function toAsciiDigits(raw: string): string {
+  return raw
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+}
+
+export function normalizeBpDigits(raw?: string | number | null): string {
+  if (raw === undefined || raw === null) return '';
+  return toAsciiDigits(String(raw)).replace(/[^\d]/g, '').slice(0, 3);
+}
+
+export function parseBpSlashInput(raw: string): { systolic: string; diastolic?: string } {
+  const ascii = toAsciiDigits(String(raw || ''));
+  if (ascii.includes('/') || ascii.includes('\\')) {
+    const [sysPart, diaPart] = ascii.split(/[/\\]/);
+    return {
+      systolic: (sysPart || '').replace(/[^\d]/g, '').slice(0, 3),
+      diastolic: diaPart !== undefined ? diaPart.replace(/[^\d]/g, '').slice(0, 3) : undefined,
+    };
+  }
+  return {
+    systolic: ascii.replace(/[^\d]/g, '').slice(0, 3),
+  };
+}
+
+export function validateBpPair(
+  sysVal?: string | null,
+  diaVal?: string | null,
+  isAr = true
+): string | null {
+  const sys = String(sysVal || '').trim();
+  const dia = String(diaVal || '').trim();
+  if (sys) {
+    const n = Number(sys);
+    if (!/^\d{2,3}$/.test(sys) || n < 40 || n > 300) {
+      return isAr
+        ? 'أدخل قيمة صحيحة للضغط الانقباضي (40 - 300)'
+        : 'Enter a valid systolic pressure (40 - 300)';
+    }
+  }
+  if (dia) {
+    const n = Number(dia);
+    if (!/^\d{2,3}$/.test(dia) || n < 20 || n > 200) {
+      return isAr
+        ? 'أدخل قيمة صحيحة للضغط الانبساطي (20 - 200)'
+        : 'Enter a valid diastolic pressure (20 - 200)';
+    }
+  }
+  return null;
+}
+
 function toNum(val?: string | number | null): number | null {
   if (val === undefined || val === null) return null;
-  const cleaned = String(val).trim().replace(',', '.');
+  const cleaned = toAsciiDigits(String(val)).trim().replace(',', '.');
   if (!cleaned) return null;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : null;

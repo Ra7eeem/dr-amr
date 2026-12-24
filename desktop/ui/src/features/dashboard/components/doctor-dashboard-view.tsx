@@ -22,6 +22,7 @@ import {
   CalendarDays,
   ListOrdered,
   LayoutGrid,
+  HeartPulse,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
@@ -791,6 +792,15 @@ export const DoctorDashboardView = ({
                       {inProgressPatient.patientAge && (
                         <span>• {inProgressPatient.patientAge} {tr('سنة', 'yrs')}</span>
                       )}
+                      {(inProgressPatient.bpSystolic || inProgressPatient.bpDiastolic) && (
+                        <span
+                          dir="ltr"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-mono font-black text-[11px]"
+                        >
+                          <HeartPulse className="w-3 h-3" />
+                          BP {inProgressPatient.bpSystolic || '?'}/{inProgressPatient.bpDiastolic || '?'}
+                        </span>
+                      )}
                       <span>• {getAppointmentTypeLabel(inProgressPatient.type, tr)}</span>
                       <span className="inline-flex items-center gap-1 text-[#0B7B5E] font-bold">
                         <Clock className="w-3.5 h-3.5" />
@@ -868,8 +878,17 @@ export const DoctorDashboardView = ({
                   <h3 className="text-base sm:text-lg font-black text-[#074C3A] mt-0.5">
                     {waitingPatients[0].patientName}
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium">
-                    {getAppointmentTypeLabel(waitingPatients[0].type, tr)} • {formatWaitingTime(waitingPatients[0].waitingMinutes, tr)}
+                  <p className="text-xs text-slate-500 font-medium flex items-center gap-2 flex-wrap">
+                    <span>{getAppointmentTypeLabel(waitingPatients[0].type, tr)} • {formatWaitingTime(waitingPatients[0].waitingMinutes, tr)}</span>
+                    {(waitingPatients[0].bpSystolic || waitingPatients[0].bpDiastolic) && (
+                      <span
+                        dir="ltr"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-mono font-black text-[11px]"
+                      >
+                        <HeartPulse className="w-3 h-3" />
+                        BP {waitingPatients[0].bpSystolic || '?'}/{waitingPatients[0].bpDiastolic || '?'}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -1113,6 +1132,15 @@ export const DoctorDashboardView = ({
                             </span>
                             {patient.patientAge && (
                               <span>• {patient.patientAge} {tr('سنة', 'yrs')}</span>
+                            )}
+                            {(patient.bpSystolic || patient.bpDiastolic) && (
+                              <span
+                                dir="ltr"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 font-mono font-black text-[11px]"
+                              >
+                                <HeartPulse className="w-3 h-3" />
+                                BP {patient.bpSystolic || '?'}/{patient.bpDiastolic || '?'}
+                              </span>
                             )}
                             {patient.patientGender && (
                               <span>• {patient.patientGender === 'MALE' ? tr('ذكر', 'Male') : tr('أنثى', 'Female')}</span>

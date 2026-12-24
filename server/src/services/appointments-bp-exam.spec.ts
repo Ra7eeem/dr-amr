@@ -198,5 +198,42 @@ describe('Reception Blood Pressure Sync & Body/Kidney Examination Persistence', 
     expect(prevVisit.systemic?.markedKidneys).toEqual({ rt: true, lt: false });
     expect(prevVisit.ultrasound?.rtKidney?.summary).toBe('Mild backpressure with 6mm stone');
     expect(prevVisit.ultrasound?.ltKidney?.summary).toBe('Normal size and echogenicity, no stones');
+
+    // 8. حجز بدون ضغط ثم فتح صفحة الكشف، وبعدها يقيس الريسبشن الضغط لاحقاً -> يجب أن يسمّع فوراً في الزيارة
+    const receptionUser = await User.create({
+      name: `موظف استقبال ${suffix}`,
+      username: `test_rec_${suffix}`,
+      passwordHash: 'test-hash-not-used-for-login',
+      role: 'RECEPTION',
+      isActive: true,
+    });
+
+    const appt3 = await AppointmentsService.createAppointment(
+      {
+        patientId: patient.id,
+        doctorId: doctor.id,
+        clinicDate: today,
+        source: 'WALK_IN',
+        type: 'EXAMINATION',
+        totalAmount: 300,
+        paidAmount: 300,
+      },
+      { id: receptionUser.id },
+    );
+
+    const loaded3BeforeBp = await AppointmentsService.getAppointmentById(appt3.id);
+    expect(loaded3BeforeBp.visit?.entExamination?.internalMed?.vitals?.bpSystolic || '').toBe('');
+
+    await AppointmentsService.updateAppointment(
+      appt3.id,
+      { bpSystolic: '138', bpDiastolic: '88' },
+      { id: receptionUser.id },
+    );
+
+    const loaded3AfterBp = await AppointmentsService.getAppointmentById(appt3.id);
+    expect(loaded3AfterBp.bpSystolic).toBe('138');
+    expect(loaded3AfterBp.bpDiastolic).toBe('88');
+    expect(loaded3AfterBp.visit?.entExamination?.internalMed?.vitals?.bpSystolic).toBe('138');
+    expect(loaded3AfterBp.visit?.entExamination?.internalMed?.vitals?.bpDiastolic).toBe('88');
   }, 25000);
 });

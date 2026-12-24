@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Clock, XCircle, CreditCard, LogIn, Stethoscope, Edit2, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
+import { Clock, XCircle, CreditCard, LogIn, Stethoscope, Edit2, RotateCcw, HeartPulse } from 'lucide-react';
 import {
   useAdmitAppointmentMutation,
   useFinishExamAppointmentMutation,
@@ -10,7 +11,7 @@ import {
   useCancelAppointmentMutation,
 } from '../hooks/appointments.hook';
 import { CheckoutPaymentModal } from './checkout-payment-modal';
-import { EditAppointmentModal } from './edit-appointment-modal';
+import { EditAppointmentModal, QuickBpModal } from './edit-appointment-modal';
 import { RefundPaymentModal } from './refund-payment-modal';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
 import { appConfirm } from '@/shared/components/confirm-dialog-provider';
@@ -50,6 +51,7 @@ export function TableAppointmentsRowActions({
   const { tr } = useAppLocale();
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isQuickBpOpen, setIsQuickBpOpen] = useState(false);
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
 
   const admitMutation = useAdmitAppointmentMutation();
@@ -138,6 +140,38 @@ export function TableAppointmentsRowActions({
             <span>{hasRemaining ? tr('تسوية المتبقي', 'Settle Balance') : t('checkout')}</span>
           </button>
         )}
+
+        {/* زر قياس الضغط السريع بالاستقبال (يرحّل تلقائياً لصفحة الكشف) */}
+        <button
+          type="button"
+          onClick={() => setIsQuickBpOpen(true)}
+          disabled={isAnyPending}
+          title={tr(
+            'قياس أو تعديل ضغط الدم للمريض (يرحّل تلقائياً لصفحة الكشف)',
+            'Measure or edit patient BP (syncs directly to examination page)'
+          )}
+          className={`inline-flex items-center gap-1 h-7.5 px-2 rounded-lg border active:scale-95 disabled:opacity-60 font-bold text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+            bpSystolic || bpDiastolic
+              ? 'border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800'
+              : 'border-rose-200/90 bg-white hover:bg-rose-50 text-rose-600'
+          }`}
+        >
+          <HeartPulse className="w-3.5 h-3.5 shrink-0" />
+          <span dir="ltr" className={bpSystolic || bpDiastolic ? 'font-mono font-black' : ''}>
+            {bpSystolic || bpDiastolic
+              ? `${bpSystolic || '?'}/${bpDiastolic || '?'}`
+              : tr('قياس الضغط', 'BP')}
+          </span>
+        </button>
+
+        {/* رابط مباشر لفتح صفحة الكشف لقياس الضغط ومراجعة البيانات */}
+        <Link
+          href={`/dashboard/examination/${appointmentId}`}
+          title={tr('فتح صفحة الكشف وقياس الضغط', 'Open Examination Page & BP')}
+          className="w-7.5 h-7.5 flex items-center justify-center rounded-lg border border-slate-200/90 hover:border-indigo-300 hover:bg-indigo-50/60 text-slate-400 hover:text-indigo-700 transition-colors"
+        >
+          <Stethoscope className="w-3.5 h-3.5" />
+        </Link>
 
         {/* زر تعديل بيانات الحجز والطبيب */}
         <button
@@ -228,6 +262,16 @@ export function TableAppointmentsRowActions({
           bpDiastolic,
         }}
         onSuccess={() => {}}
+      />
+
+      {/* نافذة قياس الضغط السريع بالاستقبال */}
+      <QuickBpModal
+        isOpen={isQuickBpOpen}
+        onClose={() => setIsQuickBpOpen(false)}
+        appointmentId={appointmentId}
+        patientName={patientName}
+        initialSys={bpSystolic}
+        initialDia={bpDiastolic}
       />
 
       {/* نافذة استرجاع المبلغ للمريض */}

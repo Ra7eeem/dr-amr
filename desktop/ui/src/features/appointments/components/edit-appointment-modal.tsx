@@ -11,6 +11,12 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
 import { appConfirm } from '@/shared/components/confirm-dialog-provider';
+import {
+  calculateBpStatus,
+  normalizeBpDigits,
+  parseBpSlashInput,
+  validateBpPair,
+} from '@/features/examination/utils/nephrology-calculators';
 
 interface EditAppointmentModalProps {
   isOpen: boolean;
@@ -72,6 +78,11 @@ export function EditAppointmentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const bpError = validateBpPair(bpSystolic, bpDiastolic, isAr);
+    if (bpError) {
+      toast.error(bpError);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const res = await updateAppointmentAction(appointment.id, {
@@ -273,14 +284,9 @@ export function EditAppointmentModal({
                 inputMode="numeric"
                 value={bpSystolic}
                 onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw.includes('/')) {
-                    const [s, d] = raw.split('/');
-                    setBpSystolic(s.replace(/[^\d]/g, '').slice(0, 3));
-                    if (d !== undefined) setBpDiastolic(d.replace(/[^\d]/g, '').slice(0, 3));
-                    return;
-                  }
-                  setBpSystolic(raw.replace(/[^\d]/g, '').slice(0, 3));
+                  const parsed = parseBpSlashInput(e.target.value);
+                  setBpSystolic(parsed.systolic);
+                  if (parsed.diastolic !== undefined) setBpDiastolic(parsed.diastolic);
                 }}
                 placeholder="Sys (120)"
                 className="w-full h-10 px-3 rounded-xl border border-rose-200 bg-white text-xs font-mono font-black text-slate-800 focus:outline-none focus:border-rose-500"
@@ -289,7 +295,7 @@ export function EditAppointmentModal({
                 type="text"
                 inputMode="numeric"
                 value={bpDiastolic}
-                onChange={(e) => setBpDiastolic(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+                onChange={(e) => setBpDiastolic(normalizeBpDigits(e.target.value))}
                 placeholder="Dia (80)"
                 className="w-full h-10 px-3 rounded-xl border border-rose-200 bg-white text-xs font-mono font-black text-slate-800 focus:outline-none focus:border-rose-500"
               />
@@ -351,4 +357,206 @@ export function EditAppointmentModal({
     </div>
   );
 }
+
+interface QuickBpModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  appointmentId: string;
+  patientName: string;
+  initialSys?: string;
+  initialDia?: string;
+}
+
+/**
+ * نافذة سريعة لقياس ضغط الدم بالاستقبال وإرساله مباشرة لصفحة الكشف لدى الطبيب
+ */
+export function QuickBpModal({
+  isOpen,
+  onClose,
+  appointmentId,
+  patientName,
+  initialSys = '',
+  initialDia = '',
+}: QuickBpModalProps) {
+  const { isAr, dir, tr } = useAppLocale();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [sys, setSys] = useState(initialSys || '');
+  const [dia, setDia] = useState(initialDia || '');
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSys(initialSys || '');
+      setDia(initialDia || '');
+    }
+  }, [isOpen, initialSys, initialDia]);
+
+  if (!isOpen) return null;
+
+  const bpStatus = calculateBpStatus(sys, dia);
+
+  const handleSaveBp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const err = validateBpPair(sys, dia, isAr);
+    if (err) {
+      toast.error(err);
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const cleanSys = sys.trim();
+      const cleanDia = dia.trim();
+      const res = await updateAppointmentAction(appointmentId, {
+        bpSystolic: cleanSys,
+        bpDiastolic: cleanDia,
+      });
+
+      if (res.status) {
+        toast.success(
+          cleanSys || cleanDia
+            ? tr(
+                `تم تسجيل ضغط ${cleanSys || '?'}/${cleanDia || '?'} وإرساله لصفحة الكشف ✓`,
+                `BP ${cleanSys || '?'}/${cleanDia || '?'} saved & synced to exam sheet ✓`
+              )
+            : tr('تم مسح قراءة الضغط بنجاح', 'Blood pressure cleared')
+        );
+        queryClient.invalidateQueries({ queryKey: ['queue'] });
+        queryClient.invalidateQueries({ queryKey: ['appointments'] });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('clinic:queue-changed', { detail: { appointmentId } })
+          );
+          window.dispatchEvent(
+            new CustomEvent('clinic:appointment-updated', {
+              detail: { appointmentId, bpSystolic: cleanSys, bpDiastolic: cleanDia },
+            })
+          );
+        }
+        onClose();
+        router.refresh();
+      } else {
+        toast.error(res.message || tr('فشل حفظ قياس الضغط', 'Failed to save blood pressure'));
+      }
+    } catch {
+      toast.error(tr('حدث خطأ أثناء حفظ قياس الضغط', 'Error saving blood pressure'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-rose-200 overflow-hidden animate-in zoom-in-95 duration-150"
+        dir={dir}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 bg-rose-50/70 border-b border-rose-200/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center border border-rose-200">
+              <HeartPulse className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-black text-sm text-rose-950">
+                {tr('قياس ضغط الدم بالاستقبال', 'Reception Blood Pressure')}
+              </h3>
+              <p className="text-[11px] font-bold text-slate-600 truncate max-w-[240px]">
+                {patientName}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full hover:bg-white text-slate-500 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveBp} className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-600">
+              {tr(
+                'يُرحَّل تلقائياً ويسمّع في صفحة الكشف لدى الطبيب',
+                "Syncs automatically to the doctor's examination page"
+              )}
+            </span>
+            {bpStatus && (
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border shrink-0 ${bpStatus.badgeClass}`}
+              >
+                {isAr ? bpStatus.labelAr : bpStatus.labelEn}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3" dir="ltr">
+            <label className="flex flex-col gap-1 bg-rose-50/30 rounded-xl border border-rose-200 px-3 py-2 focus-within:border-rose-500">
+              <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                {tr('الانقباضي (Sys)', 'Systolic (Sys)')}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoFocus
+                value={sys}
+                onChange={(e) => {
+                  const parsed = parseBpSlashInput(e.target.value);
+                  setSys(parsed.systolic);
+                  if (parsed.diastolic !== undefined) setDia(parsed.diastolic);
+                }}
+                placeholder="120 (أو 120/80)"
+                className="w-full bg-transparent text-base font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 bg-rose-50/30 rounded-xl border border-rose-200 px-3 py-2 focus-within:border-rose-500">
+              <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                {tr('الانبساطي (Dia)', 'Diastolic (Dia)')}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={dia}
+                onChange={(e) => setDia(normalizeBpDigits(e.target.value))}
+                placeholder="80"
+                className="w-full bg-transparent text-base font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-bold cursor-pointer"
+            >
+              {tr('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 text-white text-xs font-black shadow-sm cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {isSaving
+                  ? tr('جاري الحفظ...', 'Saving...')
+                  : tr('حفظ وإرسال لصفحة الكشف ✓', 'Save & Send to Exam ✓')}
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 

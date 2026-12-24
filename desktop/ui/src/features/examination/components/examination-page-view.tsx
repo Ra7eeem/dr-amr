@@ -1,5 +1,7 @@
 import React, { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/auth';
 import { getAppointmentExaminationAction } from '@/features/examination/apis/examination.action';
 import { EntExaminationForm } from '@/features/examination/components/ent-examination-form';
 import { getServerLocaleInfo } from '@/i18n/server-locale';
@@ -32,7 +34,11 @@ async function ExaminationContent({ params }: ExaminationPageViewProps) {
   const { id } = await params;
   const { dir, tr } = await getServerLocaleInfo();
 
-  const res = await getAppointmentExaminationAction(id);
+  const [res, session] = await Promise.all([
+    getAppointmentExaminationAction(id),
+    getServerSession(authOptions),
+  ]);
+  const viewerRole = String((session?.user as any)?.role || '').toUpperCase();
 
   if (res.code === 401) {
     redirect('/auth/login?expired=true');
@@ -88,6 +94,7 @@ async function ExaminationContent({ params }: ExaminationPageViewProps) {
       visit={visit}
       receptionNotes={receptionNotes}
       previousVisits={previousVisits}
+      viewerRole={viewerRole}
     />
   );
 }

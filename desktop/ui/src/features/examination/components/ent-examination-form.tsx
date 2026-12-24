@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import {
   ArrowRight,
   ArrowLeft,
@@ -18,6 +19,7 @@ import {
   ExternalLink,
   Phone,
   Radio,
+  HeartPulse,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
@@ -31,8 +33,12 @@ import {
   ReceptionBookingNoteItem,
 } from '../utils/reception-notes';
 import {
+  calculateBpStatus,
   calculateEgfrCkdEpi2021,
   createDefaultInternalMedExam,
+  normalizeBpDigits,
+  parseBpSlashInput,
+  validateBpPair,
 } from '../utils/nephrology-calculators';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { useSonarWatcher } from '../hooks/use-sonar-watcher';
@@ -47,7 +53,10 @@ import {
   finishAndSubmitExamAction,
   getPatientPrescriptionHistoryAction,
 } from '../apis/examination.action';
-import { admitAppointmentAction } from '@/features/appointments/apis/appointment.action';
+import {
+  admitAppointmentAction,
+  updateAppointmentAction,
+} from '@/features/appointments/apis/appointment.action';
 import { updatePatientAction } from '@/features/patient/apis/patient.action';
 import { setActiveHeaderPatient } from '@/shared/utils/active-patient-header';
 import { appConfirm } from '@/shared/components/confirm-dialog-provider';
@@ -59,6 +68,7 @@ interface EntExaminationFormProps {
   visit: any;
   receptionNotes?: ReceptionBookingNoteItem[];
   previousVisits?: PreviousVisitSummary[];
+  viewerRole?: string;
 }
 
 export function EntExaminationForm({
@@ -68,8 +78,15 @@ export function EntExaminationForm({
   visit,
   receptionNotes = [],
   previousVisits = [],
+  viewerRole,
 }: EntExaminationFormProps) {
   const { isAr, dir, tr } = useAppLocale();
+  const { data: session } = useSession();
+  const effectiveRole = String(
+    viewerRole || (session?.user as any)?.role || ''
+  ).toUpperCase();
+  const isReceptionUser =
+    effectiveRole === 'RECEPTION' || effectiveRole === 'RECEPTIONIST';
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get('tab');
@@ -636,10 +653,89 @@ export function EntExaminationForm({
     }
   };
 
-  // دالة الحفظ (استخدام API route سريع في الحفظ التلقائي لتجنب ثقل Server Actions وإعادة تحميل الصفحة)
+  // دالة الحفظ (تدعم حفظ ضغط الاستقبال مباشرة عبر تحديث الموعد إذا كان المستخدم موظف استقبال)
   const handleSave = async (showToast = true) => {
     const targetApptId = appointment?.id || appointment?._id || '';
     const targetVisitId = currentVisitId || visit?.id || visit?._id || appointment?.visitId || targetApptId;
+
+    if (isReceptionUser) {
+      if (!targetApptId) {
+        if (showToast) toast.error(tr('تعذر تحديد رقم الموعد', 'Unable to identify appointment ID'));
+        return false;
+      }
+      const sysVal = String(examData.internalMed?.vitals?.bpSystolic || '').trim();
+      const diaVal = String(examData.internalMed?.vitals?.bpDiastolic || '').trim();
+      const bpError = validateBpPair(sysVal, diaVal, isAr);
+      if (bpError) {
+        if (showToast) toast.error(bpError);
+        return false;
+      }
+      if (!showToast) {
+        if (isSaveInFlightRef.current) return false;
+        if (
+          lastReceptionBpRef.current.bpSystolic === sysVal &&
+          lastReceptionBpRef.current.bpDiastolic === diaVal
+        ) {
+          return true;
+        }
+      }
+
+      isSaveInFlightRef.current = true;
+      if (showToast) setIsSaving(true);
+      try {
+        const res = await updateAppointmentAction(targetApptId, {
+          bpSystolic: sysVal,
+          bpDiastolic: diaVal,
+        });
+        if (res.status) {
+          lastReceptionBpRef.current = { bpSystolic: sysVal, bpDiastolic: diaVal };
+          setReceptionBp({ bpSystolic: sysVal, bpDiastolic: diaVal });
+          lastSavedExamJsonRef.current = JSON.stringify(examData);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('clinic:appointment-updated', {
+                detail: {
+                  appointmentId: targetApptId,
+                  bpSystolic: sysVal,
+                  bpDiastolic: diaVal,
+                },
+              })
+            );
+            window.dispatchEvent(
+              new CustomEvent('clinic:queue-changed', {
+                detail: { appointmentId: targetApptId },
+              })
+            );
+          }
+          setLastSavedTime(
+            new Date().toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          );
+          if (showToast) {
+            toast.success(
+              tr(
+                'تم حفظ قياس الضغط وإرساله إلى كشف الطبيب بنجاح ✓',
+                'Reception BP saved & synced to doctor exam sheet ✓'
+              )
+            );
+          }
+          return true;
+        }
+        if (showToast) {
+          toast.error(res.message || tr('فشل حفظ قياس الضغط', 'Failed to save BP'));
+        }
+        return false;
+      } catch {
+        if (showToast) toast.error(tr('حدث خطأ أثناء حفظ قياس الضغط', 'Error saving BP'));
+        return false;
+      } finally {
+        isSaveInFlightRef.current = false;
+        if (showToast) setIsSaving(false);
+      }
+    }
+
     if (!targetApptId && !targetVisitId) {
       if (showToast) toast.error(tr('تعذر تحديد رقم الموعد', 'Unable to identify appointment ID'));
       return false;
@@ -733,14 +829,14 @@ export function EntExaminationForm({
 
     autoSaveTimerRef.current = setTimeout(() => {
       void handleSave(false);
-    }, 3500);
+    }, isReceptionUser ? 2000 : 3500);
 
     return () => {
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
       }
     };
-  }, [examData]);
+  }, [examData, isReceptionUser]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -927,14 +1023,22 @@ export function EntExaminationForm({
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all cursor-pointer shrink-0"
-              title={tr('العودة لشاشة الطبيب', 'Back to Doctor Dashboard')}
+              title={
+                isReceptionUser
+                  ? tr('العودة لقائمة الاستقبال', 'Back to Reception Queue')
+                  : tr('العودة لشاشة الطبيب', 'Back to Doctor Dashboard')
+              }
             >
               {isAr ? (
                 <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
               ) : (
                 <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
               )}
-              <span>{tr('شاشة الطبيب', 'Doctor Dashboard')}</span>
+              <span>
+                {isReceptionUser
+                  ? tr('قائمة الانتظار', 'Queue')
+                  : tr('شاشة الطبيب', 'Doctor Dashboard')}
+              </span>
             </Link>
 
             <div className="h-4 w-px bg-slate-200 hidden sm:block" />
@@ -1067,28 +1171,30 @@ export function EntExaminationForm({
                 <span>{tr('1. استمارة الكشف الطبي', '1. Examination Form')}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('prescription');
-                  setPrintTarget('prescription');
-                }}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  activeTab === 'prescription'
-                    ? 'bg-white text-[#074C3A] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Pill className={`w-4 h-4 ${activeTab === 'prescription' ? 'text-[#0B7B5E]' : 'text-slate-400'}`} />
-                <span>{tr('2. الروشتة (Rx)', '2. Prescription (Rx)')}</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
-                  (examData.prescriptionItems?.length || 0) > 0
-                    ? 'bg-[#E3F5EE] text-[#0B7B5E] border border-[#CBE7DB]'
-                    : 'bg-slate-200 text-slate-600'
-                }`}>
-                  {examData.prescriptionItems?.length || 0}
-                </span>
-              </button>
+              {!isReceptionUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('prescription');
+                    setPrintTarget('prescription');
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                    activeTab === 'prescription'
+                      ? 'bg-white text-[#074C3A] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Pill className={`w-4 h-4 ${activeTab === 'prescription' ? 'text-[#0B7B5E]' : 'text-slate-400'}`} />
+                  <span>{tr('2. الروشتة (Rx)', '2. Prescription (Rx)')}</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                    (examData.prescriptionItems?.length || 0) > 0
+                      ? 'bg-[#E3F5EE] text-[#0B7B5E] border border-[#CBE7DB]'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}>
+                    {examData.prescriptionItems?.length || 0}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* أداة الخط متاحة في شريط JUMP الجانبي حتى لا تتكرر هنا */}
@@ -1114,12 +1220,28 @@ export function EntExaminationForm({
               type="button"
               onClick={() => handleSave(true)}
               disabled={isSaving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-2xs"
-              title={tr('حفظ التعديلات (Alt+S)', 'Save changes (Alt+S)')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-2xs ${
+                isReceptionUser
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white font-black'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
+              title={
+                isReceptionUser
+                  ? tr('حفظ قياس الضغط وإرساله للدكتور (Alt+S)', 'Save BP & sync to doctor (Alt+S)')
+                  : tr('حفظ التعديلات (Alt+S)', 'Save changes (Alt+S)')
+              }
             >
-              <Save className="w-3.5 h-3.5 text-slate-600" />
+              {isReceptionUser ? (
+                <HeartPulse className="w-3.5 h-3.5" />
+              ) : (
+                <Save className="w-3.5 h-3.5 text-slate-600" />
+              )}
               <span>
-                {isSaving ? tr('جاري الحفظ...', 'Saving...') : tr('حفظ التعديلات', 'Save')}
+                {isSaving
+                  ? tr('جاري الحفظ...', 'Saving...')
+                  : isReceptionUser
+                  ? tr('حفظ قياس الضغط ✓', 'Save Blood Pressure ✓')
+                  : tr('حفظ التعديلات', 'Save')}
               </span>
             </button>
 
@@ -1137,19 +1259,129 @@ export function EntExaminationForm({
               <span>{tr('طباعة', 'Print')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleFinish}
-              disabled={isFinishing || isSaving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B7B5E] hover:bg-[#09634C] active:scale-95 text-white text-xs font-black transition-all shadow-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
-              title={tr('إنهاء الكشف واعتماد الروشتة وتسليم المريض للاستقبال', 'Finish examination and submit to reception')}
-            >
-              <CheckCircle2 className={`w-4 h-4 ${isFinishing ? 'animate-spin' : ''}`} />
-              <span>{tr('إنهاء الكشف ✓', 'Finish Exam ✓')}</span>
-            </button>
+            {!isReceptionUser && (
+              <button
+                type="button"
+                onClick={handleFinish}
+                disabled={isFinishing || isSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B7B5E] hover:bg-[#09634C] active:scale-95 text-white text-xs font-black transition-all shadow-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                title={tr('إنهاء الكشف واعتماد الروشتة وتسليم المريض للاستقبال', 'Finish examination and submit to reception')}
+              >
+                <CheckCircle2 className={`w-4 h-4 ${isFinishing ? 'animate-spin' : ''}`} />
+                <span>{tr('إنهاء الكشف ✓', 'Finish Exam ✓')}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {/* شريط قياس الضغط الفوري للاستقبال داخل صفحة الكشف (يسمّع مباشرة في كشف الطبيب) */}
+      {isReceptionUser && (() => {
+        const curSys = examData.internalMed?.vitals?.bpSystolic || '';
+        const curDia = examData.internalMed?.vitals?.bpDiastolic || '';
+        const liveBpStatus = calculateBpStatus(curSys, curDia);
+        const setReceptionVitals = (nextSys: string, nextDia: string) => {
+          setExamData((prev) => {
+            const im = prev.internalMed || createDefaultInternalMedExam();
+            return {
+              ...prev,
+              internalMed: {
+                ...im,
+                vitals: {
+                  ...(im.vitals || {}),
+                  bpSystolic: nextSys,
+                  bpDiastolic: nextDia,
+                },
+              },
+            };
+          });
+        };
+
+        return (
+          <div className="bg-rose-50/80 border-2 border-rose-300 rounded-2xl p-4 shadow-sm print:hidden space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <HeartPulse className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-rose-950">
+                    {tr(
+                      'قياس ضغط الدم — شاشة الاستقبال داخل صفحة الكشف',
+                      'Reception Blood Pressure — Examination Page'
+                    )}
+                  </h3>
+                  <p className="text-[11px] font-bold text-rose-800/80">
+                    {tr(
+                      'أدخل الضغط الانقباضي والانبساطي واضغط حفظ، وسوف يسمّع تلقائياً في صفحة الكشف لدى الدكتور',
+                      "Enter systolic & diastolic BP and click Save — syncs automatically to the doctor's sheet"
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {liveBpStatus && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-black border ${liveBpStatus.badgeClass}`}
+                >
+                  {isAr ? liveBpStatus.labelAr : liveBpStatus.labelEn}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end" dir="ltr">
+              <label className="flex flex-col gap-1 bg-white rounded-xl border border-rose-200 px-3 py-2 focus-within:border-rose-500">
+                <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                  {tr('الضغط الانقباضي (Sys)', 'Systolic (Sys)')}
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={curSys}
+                  onChange={(e) => {
+                    const parsed = parseBpSlashInput(e.target.value);
+                    setReceptionVitals(
+                      parsed.systolic,
+                      parsed.diastolic !== undefined ? parsed.diastolic : curDia
+                    );
+                  }}
+                  placeholder="120 (أو 120/80)"
+                  className="w-full bg-transparent text-base font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 bg-white rounded-xl border border-rose-200 px-3 py-2 focus-within:border-rose-500">
+                <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                  {tr('الضغط الانبساطي (Dia)', 'Diastolic (Dia)')}
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={curDia}
+                  onChange={(e) => setReceptionVitals(curSys, normalizeBpDigits(e.target.value))}
+                  placeholder="80"
+                  className="w-full bg-transparent text-base font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void handleSave(true)}
+                disabled={isSaving}
+                className="h-[52px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 text-white font-black text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                dir={isAr ? 'rtl' : 'ltr'}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isSaving
+                    ? tr('جاري الحفظ...', 'Saving...')
+                    : tr('حفظ قياس الضغط وإرساله للدكتور ✓', 'Save BP & Send to Doctor ✓')}
+                </span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* 2. محتوى التبويب النشط (على الشاشة) مع إبقاء شريط Jump ظاهراً دائماً */}
@@ -1214,38 +1446,54 @@ export function EntExaminationForm({
                   type="button"
                   onClick={() => handleSave(true)}
                   disabled={isSaving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer disabled:opacity-60"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                    isReceptionUser
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white font-black'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
                 >
-                  <Save className="w-4 h-4 text-slate-600" />
-                  <span>{isSaving ? tr('جاري الحفظ...', 'Saving...') : tr('حفظ مسودة الكشف', 'Save Draft')}</span>
+                  {isReceptionUser ? (
+                    <HeartPulse className="w-4 h-4" />
+                  ) : (
+                    <Save className="w-4 h-4 text-slate-600" />
+                  )}
+                  <span>
+                    {isSaving
+                      ? tr('جاري الحفظ...', 'Saving...')
+                      : isReceptionUser
+                      ? tr('حفظ قياس الضغط وإرساله للدكتور ✓', 'Save BP & Send to Doctor ✓')
+                      : tr('حفظ مسودة الكشف', 'Save Draft')}
+                  </span>
                 </button>
               </div>
 
               {/* أزرار الحفظ والانتقال والإنهاء */}
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleFinish}
-                  disabled={isFinishing || isSaving}
-                  className="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black shadow-md transition-all cursor-pointer disabled:opacity-60"
-                >
-                  <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                  <span>
-                    {isFinishing
-                      ? tr('جاري الإنهاء...', 'Finishing...')
-                      : tr('إنهاء الكشف وتسليم للاستقبال ✓', 'Finish & Send to Reception ✓')}
-                  </span>
-                </button>
+              {!isReceptionUser && (
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleFinish}
+                    disabled={isFinishing || isSaving}
+                    className="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black shadow-md transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                    <span>
+                      {isFinishing
+                        ? tr('جاري الإنهاء...', 'Finishing...')
+                        : tr('إنهاء الكشف وتسليم للاستقبال ✓', 'Finish & Send to Reception ✓')}
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleProceedToPrescription}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#0B7B5E] hover:bg-[#09634C] active:scale-95 text-white text-xs font-black shadow-md transition-all cursor-pointer"
-                >
-                  <span>{tr('حفظ ومتابعة إلى كتابة الروشتة (Rx)', 'Save & Continue to Prescription (Rx)')}</span>
-                  {isAr ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleProceedToPrescription}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#0B7B5E] hover:bg-[#09634C] active:scale-95 text-white text-xs font-black shadow-md transition-all cursor-pointer"
+                  >
+                    <span>{tr('حفظ ومتابعة إلى كتابة الروشتة (Rx)', 'Save & Continue to Prescription (Rx)')}</span>
+                    {isAr ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
