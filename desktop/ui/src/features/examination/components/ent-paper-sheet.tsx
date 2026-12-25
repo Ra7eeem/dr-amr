@@ -193,32 +193,38 @@ function extractExtraLabList(labs?: NephrologyLabsData): Array<{ label: string; 
   if (!labs) return [];
   const mapping: Array<[keyof NephrologyLabsData, string]> = [
     ['na', 'Na+'],
-    ['ca', 'Ca++'],
+    ['ca', 'Ca(T)'],
     ['po4', 'PO4'],
+    ['cholesterol', 'Chol'],
+    ['tg', 'TGs'],
     ['uricAcid', 'Uric'],
-    ['hco3', 'HCO3'],
-    ['pth', 'PTH'],
-    ['vitD', 'Vit D'],
-    ['ferritin', 'Ferritin'],
-    ['tsat', 'TSAT'],
+    ['bloodSugar', 'Blood Sugar'],
     ['fbs', 'FBS'],
     ['ppbs', 'PPBS'],
-    ['alt', 'ALT'],
-    ['ast', 'AST'],
-    ['albumin', 'Alb'],
-    ['bilirubin', 'Bil'],
-    ['inr', 'INR'],
-    ['cholesterol', 'Chol'],
-    ['ldl', 'LDL'],
-    ['tg', 'TG'],
-    ['wbc', 'WBC'],
-    ['platelets', 'PLT'],
-    ['urineProtein', 'U.Prot'],
-    ['urinePus', 'Pus'],
-    ['urineRbc', 'RBC'],
+    ['creatinineClearance', 'Cr Cl'],
+    ['ph', 'pH'],
+    ['pco2', 'PCO2'],
+    ['hco3', 'HCO3-'],
+    ['wbc', 'WBCs'],
+    ['platelets', 'Plt'],
+    ['esr', 'ESR'],
+    ['urineProtein', 'U.Protein'],
+    ['urinePus', 'U.Pus'],
+    ['urineRbc', 'U.RBCs'],
+    ['protein24h', '24h Prot'],
     ['urineCasts', 'Casts'],
     ['urineCrystals', 'Crystals'],
-    ['protein24h', '24h Prot'],
+    ['bilirubin', 'Bil'],
+    ['totalProtein', 'Total Prot'],
+    ['albumin', 'ALB'],
+    ['alt', 'ALT'],
+    ['ast', 'AST'],
+    ['inr', 'INR'],
+    ['ldl', 'LDL'],
+    ['ferritin', 'Ferritin'],
+    ['tsat', 'TSAT'],
+    ['pth', 'iPTH'],
+    ['vitD', 'Vit D'],
   ];
   const out: Array<{ label: string; value: string }> = [];
   for (const [k, label] of mapping) {
@@ -506,6 +512,8 @@ export function EntPaperSheet({
   const [showSymptomChips, setShowSymptomChips] = useState(false);
   const [showDetailedExam, setShowDetailedExam] = useState(false);
   const [showExtraLabs, setShowExtraLabs] = useState(false);
+  const [showLabsHistory, setShowLabsHistory] = useState(false);
+  const [selectedLabHistoryId, setSelectedLabHistoryId] = useState<string>('ALL');
   const [showDetailedUs, setShowDetailedUs] = useState(false);
   const [collapsedHistoryIds, setCollapsedHistoryIds] = useState<Record<string, boolean>>({});
   const [showAllOlderCards, setShowAllOlderCards] = useState(false);
@@ -1392,7 +1400,7 @@ export function EntPaperSheet({
   // زر داخل التحاليل: "+ تحاليل جديدة بالتاريخ"
   const handleAddNewLabsEntry = () => {
     const today = getClinicTodayDate();
-    const prevDate = activeEntryDate || today;
+    const prevDate = internalMed.labs.labDate || activeEntryDate || today;
     const nowTime = new Date().toLocaleTimeString('en-GB', {
       hour: '2-digit',
       minute: '2-digit',
@@ -2738,6 +2746,20 @@ export function EntPaperSheet({
 
             {!isPrintOnly && (
               <div className="flex items-center gap-1.5 flex-wrap print:hidden">
+                <label
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-indigo-200 bg-indigo-50/60 text-[10.5px] font-bold text-indigo-900"
+                  title="تاريخ التحاليل الحالية"
+                >
+                  <span>تاريخ التحليل:</span>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={internalMed.labs.labDate || activeEntryDate}
+                    onChange={(e) => setLab('labDate', e.target.value)}
+                    className="bg-transparent font-mono font-black text-indigo-950 focus:outline-none text-[11px]"
+                  />
+                </label>
+
                 <button
                   type="button"
                   onClick={handleAddNewLabsEntry}
@@ -2748,6 +2770,25 @@ export function EntPaperSheet({
                   <span>+ تحاليل جديدة بالتاريخ</span>
                 </button>
 
+                {labsHistoryRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLabsHistory((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-black cursor-pointer transition-colors ${
+                      showLabsHistory
+                        ? 'bg-indigo-700 text-white border-indigo-800'
+                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200'
+                    }`}
+                  >
+                    <History className="w-3 h-3" />
+                    <span>
+                      {showLabsHistory
+                        ? 'إخفاء سجل التحاليل ▲'
+                        : `نتائج التحاليل السابقة (${labsHistoryRows.length})`}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowExtraLabs((v) => !v)}
@@ -2755,122 +2796,665 @@ export function EntPaperSheet({
                 >
                   {showExtraLabs
                     ? 'إخفاء باقي التحاليل ▲'
-                    : '+ باقي التحاليل (Uric / LFT / Ca2+ / iPTH)'}
+                    : '+ باقي التحاليل (LFT / 24h Prot / iPTH / ESR)'}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Core Renal & Internal Medicine Labs */}
-          <div dir="ltr" className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <MetricBox
-              inputRef={creatinineInputRef}
-              label="Serum Creatinine"
-              unit="mg/dL"
-              hint={
-                latestPriorLabs?.creatinine
-                  ? `Prev: ${latestPriorLabs.creatinine}`
-                  : undefined
-              }
-              value={internalMed.labs.creatinine}
-              onChange={(v) => setLab('creatinine', v)}
-              placeholder="0.9"
-              highlight={Number(internalMed.labs.creatinine) > 1.3}
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Blood Urea / BUN"
-              unit="mg/dL"
-              hint={latestPriorLabs?.urea ? `Prev: ${latestPriorLabs.urea}` : undefined}
-              value={internalMed.labs.urea}
-              onChange={(v) => setLab('urea', v)}
-              placeholder="30"
-              highlight={Number(internalMed.labs.urea) > 45}
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Potassium (K+)"
-              unit="mEq/L"
-              hint={latestPriorLabs?.k ? `Prev: ${latestPriorLabs.k}` : undefined}
-              value={internalMed.labs.k}
-              onChange={(v) => setLab('k', v)}
-              placeholder="4.2"
-              highlight={
-                Boolean(internalMed.labs.k) &&
-                (Number(internalMed.labs.k) >= 5.2 || Number(internalMed.labs.k) < 3.5)
-              }
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Sodium (Na+)"
-              unit="mEq/L"
-              hint={latestPriorLabs?.na ? `Prev: ${latestPriorLabs.na}` : undefined}
-              value={internalMed.labs.na}
-              onChange={(v) => setLab('na', v)}
-              placeholder="138"
-              highlight={
-                Boolean(internalMed.labs.na) &&
-                (Number(internalMed.labs.na) < 135 || Number(internalMed.labs.na) > 145)
-              }
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Hemoglobin (Hb)"
-              unit="g/dL"
-              hint={latestPriorLabs?.hb ? `Prev: ${latestPriorLabs.hb}` : undefined}
-              value={internalMed.labs.hb}
-              onChange={(v) => setLab('hb', v)}
-              placeholder="12.5"
-              highlight={Boolean(internalMed.labs.hb) && Number(internalMed.labs.hb) < 11}
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="HbA1c"
-              unit="%"
-              hint={latestPriorLabs?.hba1c ? `Prev: ${latestPriorLabs.hba1c}` : undefined}
-              value={internalMed.labs.hba1c}
-              onChange={(v) => setLab('hba1c', v)}
-              placeholder="6.5"
-              highlight={Number(internalMed.labs.hba1c) >= 7}
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Urine ACR (uACR)"
-              unit="mg/g"
-              hint={latestPriorLabs?.acr ? `Prev: ${latestPriorLabs.acr}` : undefined}
-              value={internalMed.labs.acr || internalMed.labs.urineProtein}
-              onChange={(v) => setLab('acr', v)}
-              placeholder="< 30"
-              readOnly={isPrintOnly}
-            />
-            <MetricBox
-              label="Urine Pus / RBCs"
-              unit="/HPF"
-              hint={latestPriorLabs?.urinePus ? `Prev: ${latestPriorLabs.urinePus}` : undefined}
-              value={internalMed.labs.urinePus}
-              onChange={(v) => setLab('urinePus', v)}
-              placeholder="2-4"
-              readOnly={isPrintOnly}
-            />
+          {/* التحاليل الأساسية حسب ورقة كشف الدكتور (Chemistry · Urine · CBC · ABG) */}
+          <div dir="ltr" className="space-y-2">
+            {/* 1. Chemistry & Metabolic */}
+            <div className="space-y-1">
+              <div className="text-[10px] font-black text-indigo-800/80 uppercase tracking-wide px-0.5">
+                Chemistry (Renal, Electrolytes, Lipids &amp; Sugar)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                <MetricBox
+                  inputRef={creatinineInputRef}
+                  label="Sr. Cr"
+                  unit="mg/dL"
+                  hint={
+                    latestPriorLabs?.creatinine
+                      ? `Prev: ${latestPriorLabs.creatinine}`
+                      : undefined
+                  }
+                  value={internalMed.labs.creatinine}
+                  onChange={(v) => setLab('creatinine', v)}
+                  placeholder="0.9"
+                  highlight={Number(internalMed.labs.creatinine) > 1.3}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Urea / BUN"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.urea ? `Prev: ${latestPriorLabs.urea}` : undefined}
+                  value={internalMed.labs.urea}
+                  onChange={(v) => setLab('urea', v)}
+                  placeholder="30"
+                  highlight={Number(internalMed.labs.urea) > 45}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Na+"
+                  unit="mEq/L"
+                  hint={latestPriorLabs?.na ? `Prev: ${latestPriorLabs.na}` : undefined}
+                  value={internalMed.labs.na}
+                  onChange={(v) => setLab('na', v)}
+                  placeholder="138"
+                  highlight={
+                    Boolean(internalMed.labs.na) &&
+                    (Number(internalMed.labs.na) < 135 || Number(internalMed.labs.na) > 145)
+                  }
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="K+"
+                  unit="mEq/L"
+                  hint={latestPriorLabs?.k ? `Prev: ${latestPriorLabs.k}` : undefined}
+                  value={internalMed.labs.k}
+                  onChange={(v) => setLab('k', v)}
+                  placeholder="4.2"
+                  highlight={
+                    Boolean(internalMed.labs.k) &&
+                    (Number(internalMed.labs.k) >= 5.2 || Number(internalMed.labs.k) < 3.5)
+                  }
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Ca (T)"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.ca ? `Prev: ${latestPriorLabs.ca}` : undefined}
+                  value={internalMed.labs.ca}
+                  onChange={(v) => setLab('ca', v)}
+                  placeholder="9.2"
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="PO4"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.po4 ? `Prev: ${latestPriorLabs.po4}` : undefined}
+                  value={internalMed.labs.po4}
+                  onChange={(v) => setLab('po4', v)}
+                  placeholder="3.8"
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Cholesterol"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.cholesterol ? `Prev: ${latestPriorLabs.cholesterol}` : undefined}
+                  value={internalMed.labs.cholesterol}
+                  onChange={(v) => setLab('cholesterol', v)}
+                  placeholder="180"
+                  highlight={Number(internalMed.labs.cholesterol) >= 200}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="TGs"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.tg ? `Prev: ${latestPriorLabs.tg}` : undefined}
+                  value={internalMed.labs.tg}
+                  onChange={(v) => setLab('tg', v)}
+                  placeholder="140"
+                  highlight={Number(internalMed.labs.tg) >= 150}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Uric Acid"
+                  unit="mg/dL"
+                  hint={latestPriorLabs?.uricAcid ? `Prev: ${latestPriorLabs.uricAcid}` : undefined}
+                  value={internalMed.labs.uricAcid}
+                  onChange={(v) => setLab('uricAcid', v)}
+                  placeholder="5.5"
+                  highlight={Number(internalMed.labs.uricAcid) > 7}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Blood Sugar"
+                  unit="mg/dL"
+                  hint={
+                    latestPriorLabs?.bloodSugar || latestPriorLabs?.fbs
+                      ? `Prev: ${latestPriorLabs.bloodSugar || latestPriorLabs.fbs}`
+                      : undefined
+                  }
+                  value={internalMed.labs.bloodSugar ?? internalMed.labs.fbs}
+                  onChange={(v) => setLab('bloodSugar', v)}
+                  placeholder="110"
+                  highlight={Number(internalMed.labs.bloodSugar ?? internalMed.labs.fbs) >= 200}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="HbA1c"
+                  unit="%"
+                  hint={latestPriorLabs?.hba1c ? `Prev: ${latestPriorLabs.hba1c}` : undefined}
+                  value={internalMed.labs.hba1c}
+                  onChange={(v) => setLab('hba1c', v)}
+                  placeholder="6.5"
+                  highlight={Number(internalMed.labs.hba1c) >= 7}
+                  readOnly={isPrintOnly}
+                />
+                <MetricBox
+                  label="Urine ACR"
+                  unit="mg/g"
+                  hint={latestPriorLabs?.acr ? `Prev: ${latestPriorLabs.acr}` : undefined}
+                  value={internalMed.labs.acr}
+                  onChange={(v) => setLab('acr', v)}
+                  placeholder="< 30"
+                  readOnly={isPrintOnly}
+                />
+              </div>
+            </div>
+
+            {/* 2. Urine + CBC + ABG */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+              {/* Urine */}
+              <div className="lg:col-span-4 space-y-1">
+                <div className="text-[10px] font-black text-teal-800/80 uppercase tracking-wide px-0.5">
+                  Urine
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <MetricBox
+                    label="Protein"
+                    unit="Urine"
+                    hint={latestPriorLabs?.urineProtein ? `Prev: ${latestPriorLabs.urineProtein}` : undefined}
+                    value={internalMed.labs.urineProtein}
+                    onChange={(v) => setLab('urineProtein', v)}
+                    placeholder="Nil / +1"
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="Pus"
+                    unit="/HPF"
+                    hint={latestPriorLabs?.urinePus ? `Prev: ${latestPriorLabs.urinePus}` : undefined}
+                    value={internalMed.labs.urinePus}
+                    onChange={(v) => setLab('urinePus', v)}
+                    placeholder="2-4"
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="RBCs"
+                    unit="/HPF"
+                    hint={latestPriorLabs?.urineRbc ? `Prev: ${latestPriorLabs.urineRbc}` : undefined}
+                    value={internalMed.labs.urineRbc}
+                    onChange={(v) => setLab('urineRbc', v)}
+                    placeholder="1-2"
+                    readOnly={isPrintOnly}
+                  />
+                </div>
+              </div>
+
+              {/* CBC */}
+              <div className="lg:col-span-4 space-y-1">
+                <div className="text-[10px] font-black text-rose-800/80 uppercase tracking-wide px-0.5">
+                  CBC
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <MetricBox
+                    label="HB"
+                    unit="g/dL"
+                    hint={latestPriorLabs?.hb ? `Prev: ${latestPriorLabs.hb}` : undefined}
+                    value={internalMed.labs.hb}
+                    onChange={(v) => setLab('hb', v)}
+                    placeholder="12.5"
+                    highlight={Boolean(internalMed.labs.hb) && Number(internalMed.labs.hb) < 11}
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="WBCs"
+                    unit="×10³"
+                    hint={latestPriorLabs?.wbc ? `Prev: ${latestPriorLabs.wbc}` : undefined}
+                    value={internalMed.labs.wbc}
+                    onChange={(v) => setLab('wbc', v)}
+                    placeholder="7.5"
+                    highlight={Boolean(internalMed.labs.wbc) && Number(internalMed.labs.wbc) > 11}
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="Plt"
+                    unit="×10³"
+                    hint={latestPriorLabs?.platelets ? `Prev: ${latestPriorLabs.platelets}` : undefined}
+                    value={internalMed.labs.platelets}
+                    onChange={(v) => setLab('platelets', v)}
+                    placeholder="250"
+                    highlight={
+                      Boolean(internalMed.labs.platelets) &&
+                      Number(internalMed.labs.platelets) < 150
+                    }
+                    readOnly={isPrintOnly}
+                  />
+                </div>
+              </div>
+
+              {/* ABG */}
+              <div className="lg:col-span-4 space-y-1">
+                <div className="text-[10px] font-black text-sky-800/80 uppercase tracking-wide px-0.5">
+                  ABG
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <MetricBox
+                    label="pH"
+                    hint={latestPriorLabs?.ph ? `Prev: ${latestPriorLabs.ph}` : undefined}
+                    value={internalMed.labs.ph}
+                    onChange={(v) => setLab('ph', v)}
+                    placeholder="7.40"
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="HCO3-"
+                    unit="mEq/L"
+                    hint={latestPriorLabs?.hco3 ? `Prev: ${latestPriorLabs.hco3}` : undefined}
+                    value={internalMed.labs.hco3}
+                    onChange={(v) => setLab('hco3', v)}
+                    placeholder="24"
+                    highlight={Boolean(internalMed.labs.hco3) && Number(internalMed.labs.hco3) < 20}
+                    readOnly={isPrintOnly}
+                  />
+                  <MetricBox
+                    label="PCO2"
+                    unit="mmHg"
+                    hint={latestPriorLabs?.pco2 ? `Prev: ${latestPriorLabs.pco2}` : undefined}
+                    value={internalMed.labs.pco2}
+                    onChange={(v) => setLab('pco2', v)}
+                    placeholder="40"
+                    readOnly={isPrintOnly}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Additional Periodic Labs */}
+          {/* باقي التحاليل التكميلية من ورقة الدكتور (LFT · 24h Prot · Cr Clearance · Bone/Iron · ESR) */}
           {showExtraLabs && (
             <div dir="ltr" className="pt-1.5 border-t border-slate-100">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                <MetricBox label="Uric Acid" unit="mg/dL" value={internalMed.labs.uricAcid} onChange={(v) => setLab('uricAcid', v)} placeholder="5.5" readOnly={isPrintOnly} />
-                <MetricBox label="ALT / AST" unit="U/L" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25/24" readOnly={isPrintOnly} />
-                <MetricBox label="S. Albumin" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
-                <MetricBox label="Calcium (Ca2+)" unit="mg/dL" value={internalMed.labs.ca} onChange={(v) => setLab('ca', v)} placeholder="9.2" readOnly={isPrintOnly} />
-                <MetricBox label="Phosphorus (PO4)" unit="mg/dL" value={internalMed.labs.po4} onChange={(v) => setLab('po4', v)} placeholder="3.8" readOnly={isPrintOnly} />
-                <MetricBox label="Bicarbonate (HCO3-)" unit="mEq/L" value={internalMed.labs.hco3} onChange={(v) => setLab('hco3', v)} placeholder="24" readOnly={isPrintOnly} />
-                <MetricBox label="LDL / TG" unit="mg/dL" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
-                <MetricBox label="S. Ferritin" unit="ng/mL" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1.5">
+                <MetricBox label="24 hr Prot" unit="mg/24h" value={internalMed.labs.protein24h} onChange={(v) => setLab('protein24h', v)} placeholder="< 150" readOnly={isPrintOnly} />
+                <MetricBox label="Cr Clearance" unit="mL/min" value={internalMed.labs.creatinineClearance} onChange={(v) => setLab('creatinineClearance', v)} placeholder="95" readOnly={isPrintOnly} />
+                <MetricBox label="Bil (LFT)" unit="mg/dL" value={internalMed.labs.bilirubin} onChange={(v) => setLab('bilirubin', v)} placeholder="0.8" readOnly={isPrintOnly} />
+                <MetricBox label="Total Prot" unit="g/dL" value={internalMed.labs.totalProtein} onChange={(v) => setLab('totalProtein', v)} placeholder="7.0" readOnly={isPrintOnly} />
+                <MetricBox label="ALB" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
+                <MetricBox label="ALT" unit="U/L" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25" readOnly={isPrintOnly} />
+                <MetricBox label="AST" unit="U/L" value={internalMed.labs.ast} onChange={(v) => setLab('ast', v)} placeholder="24" readOnly={isPrintOnly} />
+                <MetricBox label="LDL" unit="mg/dL" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
+                <MetricBox label="Ferritin" unit="ng/mL" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
                 <MetricBox label="iPTH" unit="pg/mL" value={internalMed.labs.pth} onChange={(v) => setLab('pth', v)} placeholder="45" readOnly={isPrintOnly} />
                 <MetricBox label="25-OH Vit D" unit="ng/mL" value={internalMed.labs.vitD} onChange={(v) => setLab('vitD', v)} placeholder="32" readOnly={isPrintOnly} />
+                <MetricBox label="ESR" unit="mm/hr" value={internalMed.labs.esr} onChange={(v) => setLab('esr', v)} placeholder="12" readOnly={isPrintOnly} />
               </div>
             </div>
           )}
+
+          {/* آخر نتيجة تحاليل سابقة (سطر مضغوط بخط صغير ظاهر دائماً) + زر فتح سجل كل التواريخ (مخفي افتراضياً) */}
+          {labsHistoryRows.length > 0 && (() => {
+            const latestRow = labsHistoryRows[0];
+            const latestEgfr = latestRow.labs.creatinine
+              ? calculateEgfrCkdEpi2021(latestRow.labs.creatinine, patient?.age, patient?.gender)
+              : null;
+            const latestSummaryParts: string[] = [];
+            if (latestRow.labs.creatinine) {
+              latestSummaryParts.push(
+                `Sr.Cr ${latestRow.labs.creatinine}${latestEgfr ? ` (eGFR ${latestEgfr.egfr})` : ''}`
+              );
+            }
+            if (latestRow.labs.urea) latestSummaryParts.push(`Urea ${latestRow.labs.urea}`);
+            if (latestRow.labs.k) latestSummaryParts.push(`K+ ${latestRow.labs.k}`);
+            if (latestRow.labs.hb) latestSummaryParts.push(`HB ${latestRow.labs.hb}`);
+            if (latestRow.labs.hba1c) latestSummaryParts.push(`HbA1c ${latestRow.labs.hba1c}%`);
+            if (latestRow.labs.acr) latestSummaryParts.push(`uACR ${latestRow.labs.acr}`);
+            for (const x of extractExtraLabList(latestRow.labs)) {
+              latestSummaryParts.push(`${x.label}: ${x.value}`);
+            }
+
+            const activeSelectedRow =
+              selectedLabHistoryId !== 'ALL'
+                ? labsHistoryRows.find((r) => r.id === selectedLabHistoryId) || null
+                : null;
+
+            const renderFullLabsSheet = (row: DatedLabsRow) => {
+              const l = row.labs;
+              const rEgfr = l.creatinine
+                ? calculateEgfrCkdEpi2021(l.creatinine, patient?.age, patient?.gender)
+                : null;
+              const groups: Array<{
+                title: string;
+                color: string;
+                items: Array<{ label: string; value?: string }>;
+              }> = [
+                {
+                  title: 'Chemistry',
+                  color: 'text-indigo-800 bg-indigo-50/70 border-indigo-200',
+                  items: [
+                    {
+                      label: 'Sr. Cr',
+                      value: l.creatinine
+                        ? `${l.creatinine}${rEgfr ? ` (eGFR ${rEgfr.egfr} · ${rEgfr.stage})` : ''}`
+                        : undefined,
+                    },
+                    { label: 'Urea / BUN', value: l.urea },
+                    { label: 'Na+', value: l.na },
+                    { label: 'K+', value: l.k },
+                    { label: 'Ca (T)', value: l.ca },
+                    { label: 'PO4', value: l.po4 },
+                    { label: 'Cholesterol', value: l.cholesterol },
+                    { label: 'TGs', value: l.tg },
+                    { label: 'Uric Acid', value: l.uricAcid },
+                    { label: 'Blood Sugar', value: l.bloodSugar || l.fbs },
+                    { label: 'HbA1c', value: l.hba1c ? `${l.hba1c}%` : undefined },
+                    { label: 'Urine ACR', value: l.acr },
+                  ],
+                },
+                {
+                  title: 'Urine',
+                  color: 'text-teal-800 bg-teal-50/70 border-teal-200',
+                  items: [
+                    { label: 'Protein', value: l.urineProtein },
+                    { label: 'Pus', value: l.urinePus },
+                    { label: 'RBCs', value: l.urineRbc },
+                    { label: '24 hr Prot', value: l.protein24h },
+                  ],
+                },
+                {
+                  title: 'CBC & ABG',
+                  color: 'text-rose-800 bg-rose-50/70 border-rose-200',
+                  items: [
+                    { label: 'HB', value: l.hb },
+                    { label: 'WBCs', value: l.wbc },
+                    { label: 'Plt', value: l.platelets },
+                    { label: 'pH', value: l.ph },
+                    { label: 'HCO3-', value: l.hco3 },
+                    { label: 'PCO2', value: l.pco2 },
+                  ],
+                },
+                {
+                  title: 'LFT / Additional',
+                  color: 'text-slate-700 bg-slate-50 border-slate-200',
+                  items: [
+                    { label: 'Cr Clearance', value: l.creatinineClearance },
+                    { label: 'Bil', value: l.bilirubin },
+                    { label: 'Total Prot', value: l.totalProtein },
+                    { label: 'ALB', value: l.albumin },
+                    { label: 'ALT', value: l.alt },
+                    { label: 'AST', value: l.ast },
+                    { label: 'LDL', value: l.ldl },
+                    { label: 'Ferritin', value: l.ferritin },
+                    { label: 'iPTH', value: l.pth },
+                    { label: '25-OH Vit D', value: l.vitD },
+                    { label: 'ESR', value: l.esr },
+                  ],
+                },
+              ];
+
+              const cultureParts: string[] = [];
+              if (hasNonEmptyUrineCulture(l.urineCulture)) {
+                cultureParts.push(formatUrineCultureSummary(l.urineCulture));
+              }
+              if (Array.isArray(l.urineCultures)) {
+                for (const uc of l.urineCultures) {
+                  if (hasNonEmptyUrineCulture(uc)) {
+                    cultureParts.push(formatUrineCultureSummary(uc));
+                  }
+                }
+              }
+
+              return (
+                <div className="p-2.5 bg-white space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-950 font-black text-[10.5px]">
+                        {row.badgeText}
+                      </span>
+                      {row.isEditableDate && !isPrintOnly ? (
+                        <input
+                          type="date"
+                          dir="ltr"
+                          value={row.date}
+                          onChange={(e) => handleUpdateDatedEntryDate(row.id, e.target.value)}
+                          className="font-mono font-black text-slate-900 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-[11px]"
+                        />
+                      ) : (
+                        <span dir="ltr" className="font-mono font-black text-slate-900">
+                          {row.date || '—'}
+                        </span>
+                      )}
+                    </div>
+                    {row.isDeletable && !isPrintOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleDeleteDatedEntry(row.id, row.date);
+                          setSelectedLabHistoryId('ALL');
+                        }}
+                        className="inline-flex items-center gap-1 text-[10.5px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>حذف هذا التاريخ</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div dir="ltr" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {groups.map((grp) => {
+                      const filled = grp.items.filter((it) => String(it.value || '').trim());
+                      if (filled.length === 0) return null;
+                      return (
+                        <div
+                          key={grp.title}
+                          className={`rounded-lg border p-2 space-y-1 ${grp.color}`}
+                        >
+                          <div className="text-[10px] font-black uppercase tracking-wide opacity-80">
+                            {grp.title}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {filled.map((it) => (
+                              <span
+                                key={it.label}
+                                className="px-2 py-0.5 rounded bg-white border border-black/10 font-mono text-[10.5px] text-slate-900"
+                              >
+                                <strong className="text-slate-500">{it.label}:</strong>{' '}
+                                <strong>{it.value}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {cultureParts.length > 0 && (
+                    <div
+                      dir="ltr"
+                      className="rounded-lg border border-teal-200 bg-teal-50/60 px-2.5 py-1.5 text-[10.5px] font-mono text-teal-950"
+                    >
+                      <strong>Urine C/S:</strong> {cultureParts.join(' | ')}
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            return (
+              <div className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
+                {/* سطر آخر تحاليل سابقة بخط صغير (ظاهر دائماً تحت خالص) + زر فتح سجل التواريخ */}
+                <div className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] bg-slate-50/80">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                    <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-950 font-black text-[10px] shrink-0">
+                      آخر تحاليل ({latestRow.date || latestRow.badgeText})
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="font-mono font-bold text-slate-600 text-[10px] truncate"
+                      title={latestSummaryParts.join(' · ')}
+                    >
+                      {latestSummaryParts.length > 0 ? latestSummaryParts.join(' · ') : '—'}
+                    </span>
+                  </div>
+
+                  {!isPrintOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLabsHistory((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10.5px] font-black cursor-pointer shrink-0 print:hidden"
+                    >
+                      <History className="w-3 h-3" />
+                      <span>
+                        {showLabsHistory
+                          ? 'إخفاء سجل التحاليل ▲'
+                          : `الرجوع لنتائج التحاليل بالتاريخ (${labsHistoryRows.length}) ▼`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* سجل نتائج التحاليل السابقة بالتاريخ (مخفي افتراضياً — يفتح عند الضغط على الزرار) */}
+                {(showLabsHistory || isPrintOnly) && (
+                  <div className="border-t border-indigo-200/70 bg-white">
+                    {/* شريط اختيار التاريخ السريع (مثل 15/11 أو الكل) */}
+                    {!isPrintOnly && (
+                      <div className="px-2.5 py-2 bg-indigo-50/40 border-b border-indigo-100 flex flex-wrap items-center gap-1.5 print:hidden">
+                        <span className="text-[10.5px] font-black text-indigo-950 me-1">
+                          اختر تاريخ التحليل:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLabHistoryId('ALL')}
+                          className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-black cursor-pointer transition-colors ${
+                            selectedLabHistoryId === 'ALL'
+                              ? 'bg-indigo-700 text-white border-indigo-800'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                          }`}
+                        >
+                          عرض كل التواريخ ({labsHistoryRows.length})
+                        </button>
+                        {labsHistoryRows.map((row) => {
+                          const active = selectedLabHistoryId === row.id;
+                          return (
+                            <button
+                              key={row.id}
+                              type="button"
+                              dir="ltr"
+                              onClick={() => setSelectedLabHistoryId(row.id)}
+                              className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-mono font-black cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[#0B7B5E] text-white border-[#074C3A]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
+                              }`}
+                            >
+                              {row.date || row.badgeText}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* عرض تاريخ محدد بالكامل أو جدول المقارنة لكل التواريخ */}
+                    {activeSelectedRow && !isPrintOnly ? (
+                      renderFullLabsSheet(activeSelectedRow)
+                    ) : (
+                      <div dir="ltr" className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-[11px]">
+                          <thead>
+                            <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
+                              <th className="py-1 px-2 whitespace-nowrap">Date / Visit</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">Sr.Cr (eGFR)</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">HB</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
+                              <th className="py-1 px-2 whitespace-nowrap text-center">uACR</th>
+                              <th className="py-1 px-2 whitespace-nowrap">All Other Labs / C&amp;S</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-indigo-100/70">
+                            {labsHistoryRows.map((row) => {
+                              const rowEgfr = row.labs.creatinine
+                                ? calculateEgfrCkdEpi2021(
+                                    row.labs.creatinine,
+                                    patient?.age,
+                                    patient?.gender
+                                  )
+                                : null;
+                              const rowExtras = extractExtraLabList(row.labs);
+                              return (
+                                <tr
+                                  key={row.id}
+                                  className="bg-white hover:bg-indigo-50/30 transition-colors"
+                                >
+                                  <td className="py-1 px-2 whitespace-nowrap">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedLabHistoryId(row.id)}
+                                        className="px-1.5 py-0.2 rounded bg-indigo-50 hover:bg-indigo-600 hover:text-white border border-indigo-200 text-[10px] font-black text-indigo-900 cursor-pointer print:hidden"
+                                        title="فتح كامل تحاليل هذا التاريخ"
+                                      >
+                                        فتح
+                                      </button>
+                                      <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-black text-slate-700">
+                                        {row.badgeText}
+                                      </span>
+                                      {row.isEditableDate && !isPrintOnly ? (
+                                        <input
+                                          type="date"
+                                          dir="ltr"
+                                          value={row.date}
+                                          onChange={(e) =>
+                                            handleUpdateDatedEntryDate(row.id, e.target.value)
+                                          }
+                                          className="font-mono font-bold text-slate-700 bg-transparent focus:outline-none text-[11px]"
+                                        />
+                                      ) : (
+                                        <span dir="ltr" className="font-mono font-bold text-slate-700">
+                                          {row.date || '—'}
+                                        </span>
+                                      )}
+                                      {row.isDeletable && !isPrintOnly && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteDatedEntry(row.id, row.date)}
+                                          className="text-slate-300 hover:text-rose-600 cursor-pointer print:hidden"
+                                          title="حذف"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.creatinine
+                                      ? `${row.labs.creatinine}${rowEgfr ? ` (${rowEgfr.egfr})` : ''}`
+                                      : '—'}
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.urea || '—'}
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.k || '—'}
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.hb || '—'}
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.hba1c || '—'}
+                                  </td>
+                                  <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                                    {row.labs.acr || row.labs.urineProtein || '—'}
+                                  </td>
+                                  <td className="py-1 px-2 text-[10px] font-bold text-slate-600">
+                                    {rowExtras.length > 0
+                                      ? rowExtras.map((x) => `${x.label}: ${x.value}`).join(' · ')
+                                      : '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* B. Microbiology — Urine Culture & Sensitivity */}
           <UrineCultureCard
@@ -2900,140 +3484,6 @@ export function EntPaperSheet({
             }
             isPrintOnly={isPrintOnly}
           />
-
-          {/* Labs History Table (LTR clinical columns so K+, Na+, eGFR render accurately) */}
-          {labsHistoryRows.length > 0 && (
-            <div dir="ltr" className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-[11px]">
-                  <thead>
-                    <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
-                      <th className="py-1 px-2 whitespace-nowrap">التاريخ / الحالة</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">Creat (eGFR)</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">Hb</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">uACR</th>
-                      <th className="py-1 px-2 whitespace-nowrap">أخرى / المزارع</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-indigo-100/70">
-                    <tr className="bg-emerald-50/75 font-bold">
-                      <td className="py-1 px-2 whitespace-nowrap">
-                        <span className="px-1.5 py-0.2 rounded bg-[#0B7B5E] text-white text-[10px] font-black me-1">
-                          {isAddedNowMode ? 'البيانات الآن' : 'الحالية'}
-                        </span>
-                        <span dir="ltr" className="font-mono font-black text-emerald-950">
-                          {activeEntryDate}
-                        </span>
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.creatinine
-                          ? `${internalMed.labs.creatinine}${egfrResult ? ` (${egfrResult.egfr})` : ''}`
-                          : '—'}
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.urea || '—'}
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.k || '—'}
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.hb || '—'}
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.hba1c || '—'}
-                      </td>
-                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                        {internalMed.labs.acr || internalMed.labs.urineProtein || '—'}
-                      </td>
-                      <td className="py-1 px-2 text-[10px]">
-                        {(() => {
-                          const extras = extractExtraLabList(internalMed.labs);
-                          return extras.length > 0
-                            ? extras.map((x) => `${x.label}: ${x.value}`).join(' · ')
-                            : '—';
-                        })()}
-                      </td>
-                    </tr>
-
-                    {labsHistoryRows.map((row) => {
-                      const rowEgfr = row.labs.creatinine
-                        ? calculateEgfrCkdEpi2021(
-                            row.labs.creatinine,
-                            patient?.age,
-                            patient?.gender
-                          )
-                        : null;
-                      const rowExtras = extractExtraLabList(row.labs);
-                      return (
-                        <tr key={row.id} className="bg-white">
-                          <td className="py-1 px-2 whitespace-nowrap">
-                            <div className="flex items-center gap-1">
-                              <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-black text-slate-700">
-                                {row.badgeText}
-                              </span>
-                              {row.isEditableDate && !isPrintOnly ? (
-                                <input
-                                  type="date"
-                                  dir="ltr"
-                                  value={row.date}
-                                  onChange={(e) =>
-                                    handleUpdateDatedEntryDate(row.id, e.target.value)
-                                  }
-                                  className="font-mono font-bold text-slate-700 bg-transparent focus:outline-none text-[11px]"
-                                />
-                              ) : (
-                                <span dir="ltr" className="font-mono font-bold text-slate-700">
-                                  {row.date || '—'}
-                                </span>
-                              )}
-                              {row.isDeletable && !isPrintOnly && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteDatedEntry(row.id, row.date)}
-                                  className="text-slate-300 hover:text-rose-600 cursor-pointer print:hidden"
-                                  title="حذف"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.creatinine
-                              ? `${row.labs.creatinine}${rowEgfr ? ` (${rowEgfr.egfr})` : ''}`
-                              : '—'}
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.urea || '—'}
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.k || '—'}
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.hb || '—'}
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.hba1c || '—'}
-                          </td>
-                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                            {row.labs.acr || row.labs.urineProtein || '—'}
-                          </td>
-                          <td className="py-1 px-2 text-[10px] font-bold text-slate-600">
-                            {rowExtras.length > 0
-                              ? rowExtras.map((x) => `${x.label}: ${x.value}`).join(' · ')
-                              : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </section>
 
         {/* ============================================================== */}

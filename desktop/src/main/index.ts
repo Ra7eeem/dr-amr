@@ -1086,17 +1086,22 @@ function setupAutoUpdater() {
     });
 
     autoUpdater.on('error', (err) => {
-      appLog(`⚠️ [AUTO-UPDATE] Update error: ${err?.message || err}`);
+      const rawErr = String(err?.message || err || '');
+      appLog(`⚠️ [AUTO-UPDATE] Update error: ${rawErr}`);
+      const isCertDateError = /ERR_CERT_DATE_INVALID/i.test(rawErr);
+      const friendlyHint = isCertDateError
+        ? 'تاريخ أو ساعة نظام ويندوز على هذا الجهاز غير مضبوطة!\nيرجى ضبط التاريخ والوقت الصحيحين في إعدادات ويندوز (Date & Time → Sync now / Set time automatically) ثم إعادة المحاولة.'
+        : 'يرجى التحقق من اتصال الإنترنت، أو التأكد من رفع ملف التحديث بصيغة صحيحة على GitHub.';
       if (isMenuUpdateCheck) {
         isMenuUpdateCheck = false;
         isManualUpdateCheck = false;
         dialog.showMessageBox({
           type: 'error',
           title: 'تعذر اكتمال تحميل التحديث',
-          message: `حدث خطأ أثناء تحميل ملف التحديث الجديد من الخادم:\n${err?.message || err}\n\nيرجى التحقق من اتصال الإنترنت، أو التأكد من رفع ملف التحديث بصيغة صحيحة على GitHub.`,
+          message: `حدث خطأ أثناء تحميل ملف التحديث الجديد من الخادم:\n${rawErr}\n\n${friendlyHint}`,
         });
       }
-      broadcastUpdateEvent('app:update-error', err?.message || String(err));
+      broadcastUpdateEvent('app:update-error', isCertDateError ? `${rawErr} — تاريخ/ساعة ويندوز غير مضبوطة` : rawErr);
     });
 
     autoUpdater.on('download-progress', (progressObj) => {
