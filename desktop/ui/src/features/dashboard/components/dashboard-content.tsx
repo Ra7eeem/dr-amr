@@ -50,9 +50,6 @@ export default async function DashboardContent({
       redirect("/unauthorized");
   }
 
-  console.log(role);
-
-
   const renderRoleContent = () => {
     switch (role) {
       case "DOCTOR":

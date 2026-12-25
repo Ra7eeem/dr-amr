@@ -85,10 +85,10 @@ export class ProcessSupervisor {
     });
   }
 
-  static checkPortOnce(port: number, host: string): Promise<boolean> {
+  static checkPortOnce(port: number, host: string, timeoutMs = 300): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       const socket = new net.Socket();
-      socket.setTimeout(800);
+      socket.setTimeout(timeoutMs);
       socket.on('connect', () => {
         socket.destroy();
         resolve(true);
@@ -107,14 +107,16 @@ export class ProcessSupervisor {
 
   static async waitForPort(port: number, host = '127.0.0.1', timeoutMs = 45000): Promise<boolean> {
     const startTime = Date.now();
+    let attempt = 0;
     while (Date.now() - startTime < timeoutMs) {
-      const isListening = await this.checkPortOnce(port, host);
+      const isListening = await this.checkPortOnce(port, host, 250);
       if (isListening) return true;
-      if (host === '127.0.0.1') {
-        const isLocalhost = await this.checkPortOnce(port, 'localhost');
+      if (host === '127.0.0.1' && attempt % 4 === 3) {
+        const isLocalhost = await this.checkPortOnce(port, 'localhost', 250);
         if (isLocalhost) return true;
       }
-      await new Promise((r) => setTimeout(r, 600));
+      attempt++;
+      await new Promise((r) => setTimeout(r, 150));
     }
     return false;
   }
@@ -184,7 +186,7 @@ export class ProcessSupervisor {
 
   static async ensureMongoRunning(): Promise<boolean> {
     supervisorLog('🔍 [SUPERVISOR] Checking MongoDB status on 127.0.0.1:27017...');
-    const isAlreadyRunning = await this.waitForPort(27017, '127.0.0.1', 1500);
+    const isAlreadyRunning = await this.checkPortOnce(27017, '127.0.0.1', 250);
     if (isAlreadyRunning) {
       supervisorLog('✅ [SUPERVISOR] MongoDB is already running on port 27017.');
       return true;
@@ -264,7 +266,7 @@ export class ProcessSupervisor {
   }
 
   static async startServerBackend(projectRoot: string): Promise<ChildProcess | null> {
-    const isAlreadyRunning = await this.waitForPort(4010, '127.0.0.1', 1000);
+    const isAlreadyRunning = await this.checkPortOnce(4010, '127.0.0.1', 250);
     if (isAlreadyRunning) {
       const healthy = await this.isHttpHealthy(4010, '/health');
       if (healthy) {
@@ -421,10 +423,7 @@ export class ProcessSupervisor {
   }
 
   static async startNextFrontend(projectRoot: string, apiUrl = 'http://127.0.0.1:4010/api/v1'): Promise<ChildProcess | null> {
-    // تحرير port 3010 من Windows Dynamic Port Exclusion (Hyper-V) إن لزم
-    await this.releaseWindowsPortExclusion(3010);
-
-    const isAlreadyRunning = await this.waitForPort(3010, '127.0.0.1', 1000);
+    const isAlreadyRunning = await this.checkPortOnce(3010, '127.0.0.1', 250);
     if (isAlreadyRunning) {
       const healthy = await this.isHttpHealthy(3010, '/');
       if (healthy) {
@@ -434,17 +433,22 @@ export class ProcessSupervisor {
       }
       supervisorLog('⚠️ [SUPERVISOR] Port 3010 is occupied by an unresponsive process. Terminating old process...');
       this.killPort(3010);
-      await new Promise((r) => setTimeout(r, 2000));
-      const stillOccupied = await this.checkPortOnce(3010, '127.0.0.1');
+      await new Promise((r) => setTimeout(r, 1000));
+      const stillOccupied = await this.checkPortOnce(3010, '127.0.0.1', 250);
       if (stillOccupied) {
         supervisorLog('⚠️ [SUPERVISOR] Port 3010 still occupied after first kill, retrying...');
         this.killPort(3010);
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 1500));
       }
     }
 
-    // اختيار منفذ حر مضمون على 127.0.0.1 (يبدأ بـ 3010 وينتقل تلقائياً لـ 3011+ عند أي تعارض أو حجز ويندوز)
-    const uiPort = await this.findAvailablePort(3010, '127.0.0.1');
+    // نتحقق بسرعة من قابلية ربط 3010 أولاً لتفادي تشغيل netsh البطيء في كل إقلاع إذا كان المنفذ حراً
+    let uiPort = 3010;
+    const canBindDefault = await this.canBindPort(3010, '127.0.0.1');
+    if (!canBindDefault) {
+      await this.releaseWindowsPortExclusion(3010);
+      uiPort = await this.findAvailablePort(3010, '127.0.0.1');
+    }
     this.activeFrontendPort = uiPort;
     if (uiPort !== 3010) {
       supervisorLog(`ℹ️ [SUPERVISOR] Port 3010 unavailable on 127.0.0.1; switching Next.js UI automatically to free port ${uiPort}.`);

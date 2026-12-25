@@ -1,5 +1,6 @@
 'use server';
 
+import { cache } from 'react';
 import { getNextAuthToken } from '@/shared/lib/utils/auth.util';
 import { HEADERS } from '@/shared/constant/api.constant';
 import { RESPONSES } from '@/shared/constant/api.responses';
@@ -15,31 +16,38 @@ export interface AppointmentExaminationPayload {
   previousVisits?: any[];
 }
 
+const fetchAppointmentExaminationCached = cache(
+  async (appointmentId: string): Promise<ApiResponse<AppointmentExaminationPayload>> => {
+    const token = await getNextAuthToken();
+    if (!token?.accessToken) return RESPONSES.unauthorized;
+
+    try {
+      const res = await fetch(`${process.env.API_URL}/appointments/${appointmentId}`, {
+        method: 'GET',
+        headers: {
+          ...HEADERS.JsonBody,
+          ...HEADERS.authorize(token.accessToken),
+        },
+        cache: 'no-store',
+      });
+
+      const data = await res.json();
+      return data;
+    } catch (error) {
+      console.error('getAppointmentExaminationAction error:', error);
+      return { status: false, code: 500, message: 'فشل تحميل بيانات الكشف' };
+    }
+  }
+);
+
 /**
  * جلب بيانات الموعد والمريض والزيارة السابقة إن وجدت لبدء الكشف
+ * (مخزّنة مؤقتاً ضمن نفس الطلب عبر React cache لتفادي الجلب المزدوج بين generateMetadata والصفحة)
  */
 export async function getAppointmentExaminationAction(
   appointmentId: string
 ): Promise<ApiResponse<AppointmentExaminationPayload>> {
-  const token = await getNextAuthToken();
-  if (!token?.accessToken) return RESPONSES.unauthorized;
-
-  try {
-    const res = await fetch(`${process.env.API_URL}/appointments/${appointmentId}`, {
-      method: 'GET',
-      headers: {
-        ...HEADERS.JsonBody,
-        ...HEADERS.authorize(token.accessToken),
-      },
-      cache: 'no-store',
-    });
-
-    const data = await res.json();
-    return data;
-  } catch (error) {
-    console.error('getAppointmentExaminationAction error:', error);
-    return { status: false, code: 500, message: 'فشل تحميل بيانات الكشف' };
-  }
+  return fetchAppointmentExaminationCached(appointmentId);
 }
 
 /**

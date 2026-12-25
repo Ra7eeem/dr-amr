@@ -391,31 +391,143 @@ export class AppointmentsService {
     const doctorMap = new Map<string, string>();
     allDoctors.forEach((d) => doctorMap.set(d.id, d.name));
 
-    // دالة مساعدة لجلب اسم الطبيب بدقة
-    const getDocName = async (docId?: string) => {
-      if (!docId) {
-        const fallback = allDoctors[0]?.name || 'د. عمرو';
-        return fallback.startsWith('د.') || fallback.startsWith('Dr.') ? fallback : `د. ${fallback}`;
+    // 1. حساب نطاقات اليوم والأسبوع والشهر وتنفيذ الاستعلامات بالتوازي مع تجميع المرضى والأطباء في استعلام واحد
+    const targetD = new Date(date + 'T12:00:00Z');
+    const dayOfWeek = targetD.getUTCDay();
+    const diffToSaturday = dayOfWeek === 6 ? 0 : dayOfWeek + 1;
+    const saturdayDate = new Date(targetD);
+    saturdayDate.setUTCDate(targetD.getUTCDate() - diffToSaturday);
+
+    const ARABIC_WEEK_DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
+    const weekDays: Array<{
+      date: string;
+      dayName: string;
+      dayNumber: number;
+      isToday: boolean;
+      isOffDay: boolean;
+    }> = [];
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(saturdayDate);
+      d.setUTCDate(saturdayDate.getUTCDate() + i);
+      const isoStr = d.toISOString().split('T')[0];
+      const isOffDay = i === 6; // الجمعة إجازة أسبوعية
+
+      weekDays.push({
+        date: isoStr,
+        dayName: ARABIC_WEEK_DAYS[i],
+        dayNumber: d.getUTCDate(),
+        isToday: isoStr === today,
+        isOffDay,
+      });
+    }
+
+    const startDate = weekDays[0].date;
+    const endDate = weekDays[6].date;
+
+    const year = targetD.getUTCFullYear();
+    const month = targetD.getUTCMonth(); // 0..11
+    const ARABIC_MONTH_NAMES = [
+      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+    ];
+    const monthName = ARABIC_MONTH_NAMES[month];
+
+    const firstDayOfMonth = new Date(Date.UTC(year, month, 1, 12, 0, 0));
+    const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0, 12, 0, 0));
+
+    const firstDayWeekIndex = firstDayOfMonth.getUTCDay();
+    const diffToFirstSaturday = firstDayWeekIndex === 6 ? 0 : firstDayWeekIndex + 1;
+    const monthGridStart = new Date(firstDayOfMonth);
+    monthGridStart.setUTCDate(firstDayOfMonth.getUTCDate() - diffToFirstSaturday);
+
+    const lastDayWeekIndex = lastDayOfMonth.getUTCDay();
+    const diffToLastFriday = lastDayWeekIndex === 5 ? 0 : (5 - lastDayWeekIndex + 7) % 7;
+    const monthGridEnd = new Date(lastDayOfMonth);
+    monthGridEnd.setUTCDate(lastDayOfMonth.getUTCDate() + diffToLastFriday);
+
+    const monthDays: Array<{
+      date: string;
+      dayNumber: number;
+      dayName: string;
+      isCurrentMonth: boolean;
+      isToday: boolean;
+      isOffDay: boolean;
+      appointmentsCount: number;
+    }> = [];
+
+    const cur = new Date(monthGridStart);
+    while (cur <= monthGridEnd) {
+      const isoStr = cur.toISOString().split('T')[0];
+      const curDayOfWeek = cur.getUTCDay();
+      const isOffDay = curDayOfWeek === 5;
+      const isCurMonth = cur.getUTCMonth() === month;
+
+      monthDays.push({
+        date: isoStr,
+        dayNumber: cur.getUTCDate(),
+        dayName: ARABIC_WEEK_DAYS[curDayOfWeek === 6 ? 0 : curDayOfWeek + 1],
+        isCurrentMonth: isCurMonth,
+        isToday: isoStr === today,
+        isOffDay,
+        appointmentsCount: 0,
+      });
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+
+    const monthStartDate = monthDays[0].date;
+    const monthEndDate = monthDays[monthDays.length - 1].date;
+
+    const dayFilter: any = { clinicDate: date, status: { $ne: 'CANCELLED' } };
+    const weekFilter: any = { clinicDate: { $gte: startDate, $lte: endDate }, status: { $ne: 'CANCELLED' } };
+    const monthFilter: any = { clinicDate: { $gte: monthStartDate, $lte: monthEndDate }, status: { $ne: 'CANCELLED' } };
+    if (doctorId) {
+      dayFilter.doctorId = doctorId;
+      weekFilter.doctorId = doctorId;
+      monthFilter.doctorId = doctorId;
+    }
+
+    const [dayAppointments, rawWeekAppts, rawMonthAppts] = await Promise.all([
+      Appointment.find(dayFilter).sort({ startTime: 1, queueOrder: 1 }),
+      Appointment.find(weekFilter).sort({ startTime: 1, clinicDate: 1 }),
+      Appointment.find(monthFilter).sort({ clinicDate: 1, startTime: 1 }),
+    ]);
+
+    // استعلام مجمّع واحد لكل المرضى والأطباء المجهولين بدلاً من مئات استعلامات N+1
+    const allAppts = [...dayAppointments, ...rawWeekAppts, ...rawMonthAppts];
+    const uniquePatientIds = Array.from(new Set(allAppts.map((a) => String(a.patientId)).filter(Boolean)));
+    const missingDoctorIds = Array.from(
+      new Set(allAppts.map((a) => String(a.doctorId || '')).filter((id) => id && !doctorMap.has(id)))
+    );
+
+    const [patientsBatch, extraDoctorsBatch] = await Promise.all([
+      uniquePatientIds.length
+        ? Patient.find({ _id: { $in: uniquePatientIds } }).select('id fullName phone').lean()
+        : Promise.resolve([]),
+      missingDoctorIds.length
+        ? User.find({ _id: { $in: missingDoctorIds } }).select('id name').lean()
+        : Promise.resolve([]),
+    ]);
+
+    const patientMap = new Map<string, { fullName?: string; phone?: string }>();
+    for (const p of patientsBatch as any[]) {
+      patientMap.set(String(p._id || p.id), { fullName: p.fullName, phone: p.phone });
+    }
+    for (const d of extraDoctorsBatch as any[]) {
+      if (d?.name) {
+        const formatted = d.name.startsWith('د.') || d.name.startsWith('Dr.') ? d.name : `د. ${d.name}`;
+        doctorMap.set(String(d._id || d.id), formatted);
       }
-      if (doctorMap.has(docId)) {
+    }
+
+    const resolveDocNameSync = (docId?: string) => {
+      if (docId && doctorMap.has(docId)) {
         const n = doctorMap.get(docId)!;
         return n.startsWith('د.') || n.startsWith('Dr.') ? n : `د. ${n}`;
-      }
-      const found = await User.findById(docId).select('name');
-      if (found?.name) {
-        const formatted = found.name.startsWith('د.') || found.name.startsWith('Dr.') ? found.name : `د. ${found.name}`;
-        doctorMap.set(docId, formatted);
-        return formatted;
       }
       const fallback = allDoctors[0]?.name || 'د. عمرو';
       return fallback.startsWith('د.') || fallback.startsWith('Dr.') ? fallback : `د. ${fallback}`;
     };
-
-    // 1. حساب الإحصائيات الأربع (KPI Cards) لليوم المحدد
-    const dayFilter: any = { clinicDate: date, status: { $ne: 'CANCELLED' } };
-    if (doctorId) dayFilter.doctorId = doctorId;
-
-    const dayAppointments = await Appointment.find(dayFilter).sort({ startTime: 1, queueOrder: 1 });
 
     let totalPaid = 0;
     let totalRemaining = 0;
@@ -438,37 +550,35 @@ export class AppointmentsService {
     };
 
     // 2. تجميع الفترات الزمنية لليوم (Day Slots for List View)
-    const populatedDayAppts = await Promise.all(
-      dayAppointments.map(async (appt) => {
-        const patient = await Patient.findById(appt.patientId).select('id fullName phone');
-        const remaining = Boolean(appt.isExempt) ? 0 : Math.max(0, appt.remainingAmount || 0);
-        const isPaid = Boolean(appt.isExempt) || appt.paymentStatus === 'PAID' || (appt.totalAmount > 0 && remaining === 0);
-        const hasRem = !appt.isExempt && remaining > 0;
-        const apptDoctorName = await getDocName(appt.doctorId);
+    const populatedDayAppts = dayAppointments.map((appt) => {
+      const patient = patientMap.get(String(appt.patientId));
+      const remaining = Boolean(appt.isExempt) ? 0 : Math.max(0, appt.remainingAmount || 0);
+      const isPaid = Boolean(appt.isExempt) || appt.paymentStatus === 'PAID' || (appt.totalAmount > 0 && remaining === 0);
+      const hasRem = !appt.isExempt && remaining > 0;
+      const apptDoctorName = resolveDocNameSync(appt.doctorId);
 
-        return {
-          id: appt.id,
-          queueNumber: appt.queueNumber,
-          queueOrder: appt.queueOrder,
-          patientId: appt.patientId,
-          patientName: patient?.fullName || 'غير مسجل',
-          patientPhone: patient?.phone || '',
-          doctorId: appt.doctorId,
-          doctorName: apptDoctorName,
-          type: appt.type,
-          status: appt.status,
-          startTime: appt.startTime || '',
-          endTime: appt.endTime || '',
-          totalAmount: appt.totalAmount || 0,
-          paidAmount: appt.paidAmount || 0,
-          remainingAmount: remaining,
-          isFullyPaid: isPaid,
-          hasRemaining: hasRem,
-          isExempt: Boolean(appt.isExempt),
-          notes: appt.notes || '',
-        };
-      })
-    );
+      return {
+        id: appt.id,
+        queueNumber: appt.queueNumber,
+        queueOrder: appt.queueOrder,
+        patientId: appt.patientId,
+        patientName: patient?.fullName || 'غير مسجل',
+        patientPhone: patient?.phone || '',
+        doctorId: appt.doctorId,
+        doctorName: apptDoctorName,
+        type: appt.type,
+        status: appt.status,
+        startTime: appt.startTime || '',
+        endTime: appt.endTime || '',
+        totalAmount: appt.totalAmount || 0,
+        paidAmount: appt.paidAmount || 0,
+        remainingAmount: remaining,
+        isFullyPaid: isPaid,
+        hasRemaining: hasRem,
+        isExempt: Boolean(appt.isExempt),
+        notes: appt.notes || '',
+      };
+    });
 
     const standardSlotTimes = [
       '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30',
@@ -510,129 +620,22 @@ export class AppointmentsService {
       };
     });
 
-    // 3. حساب نطاق الأسبوع (Week Range & Days for Calendar View)
-    const targetD = new Date(date + 'T12:00:00Z');
-    const dayOfWeek = targetD.getUTCDay();
-    const diffToSaturday = dayOfWeek === 6 ? 0 : dayOfWeek + 1;
-    const saturdayDate = new Date(targetD);
-    saturdayDate.setUTCDate(targetD.getUTCDate() - diffToSaturday);
+    const weekAppointments = rawWeekAppts.map((a) => {
+      const p = patientMap.get(String(a.patientId));
+      return {
+        id: a.id,
+        clinicDate: a.clinicDate,
+        startTime: a.startTime || '09:00',
+        endTime: a.endTime || '',
+        patientName: p?.fullName || 'مريض',
+        doctorId: a.doctorId,
+        doctorName: resolveDocNameSync(a.doctorId),
+        type: a.type,
+        status: a.status,
+        queueNumber: a.queueNumber,
+      };
+    });
 
-    const ARABIC_WEEK_DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
-    const weekDays: Array<{
-      date: string;
-      dayName: string;
-      dayNumber: number;
-      isToday: boolean;
-      isOffDay: boolean;
-    }> = [];
-
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(saturdayDate);
-      d.setUTCDate(saturdayDate.getUTCDate() + i);
-      const isoStr = d.toISOString().split('T')[0];
-      const isOffDay = i === 6; // الجمعة إجازة أسبوعية
-
-      weekDays.push({
-        date: isoStr,
-        dayName: ARABIC_WEEK_DAYS[i],
-        dayNumber: d.getUTCDate(),
-        isToday: isoStr === today,
-        isOffDay,
-      });
-    }
-
-    const startDate = weekDays[0].date;
-    const endDate = weekDays[6].date;
-
-    const weekFilter: any = {
-      clinicDate: { $gte: startDate, $lte: endDate },
-      status: { $ne: 'CANCELLED' },
-    };
-    if (doctorId) weekFilter.doctorId = doctorId;
-
-    const rawWeekAppts = await Appointment.find(weekFilter).sort({ startTime: 1, clinicDate: 1 });
-    const weekAppointments = await Promise.all(
-      rawWeekAppts.map(async (a) => {
-        const p = await Patient.findById(a.patientId).select('fullName phone');
-        const apptDocName = await getDocName(a.doctorId);
-        return {
-          id: a.id,
-          clinicDate: a.clinicDate,
-          startTime: a.startTime || '09:00',
-          endTime: a.endTime || '',
-          patientName: p?.fullName || 'مريض',
-          doctorId: a.doctorId,
-          doctorName: apptDocName,
-          type: a.type,
-          status: a.status,
-          queueNumber: a.queueNumber,
-        };
-      })
-    );
-
-    // 4. حساب نطاق شبكة الشهر بالكامل (Month Range & Days for Month View)
-    const year = targetD.getUTCFullYear();
-    const month = targetD.getUTCMonth(); // 0..11
-    const ARABIC_MONTH_NAMES = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-    ];
-    const monthName = ARABIC_MONTH_NAMES[month];
-
-    const firstDayOfMonth = new Date(Date.UTC(year, month, 1, 12, 0, 0));
-    const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0, 12, 0, 0));
-
-    // تحديد أول سبت في شبكة الشهر (Saturday-based week)
-    const firstDayWeekIndex = firstDayOfMonth.getUTCDay(); // 0(Sun)..6(Sat)
-    const diffToFirstSaturday = firstDayWeekIndex === 6 ? 0 : firstDayWeekIndex + 1;
-    const monthGridStart = new Date(firstDayOfMonth);
-    monthGridStart.setUTCDate(firstDayOfMonth.getUTCDate() - diffToFirstSaturday);
-
-    // تحديد آخر جمعة في شبكة الشهر
-    const lastDayWeekIndex = lastDayOfMonth.getUTCDay(); // 0(Sun)..6(Sat)
-    const diffToLastFriday = lastDayWeekIndex === 5 ? 0 : (5 - lastDayWeekIndex + 7) % 7;
-    const monthGridEnd = new Date(lastDayOfMonth);
-    monthGridEnd.setUTCDate(lastDayOfMonth.getUTCDate() + diffToLastFriday);
-
-    const monthDays: Array<{
-      date: string;
-      dayNumber: number;
-      dayName: string;
-      isCurrentMonth: boolean;
-      isToday: boolean;
-      isOffDay: boolean;
-      appointmentsCount: number;
-    }> = [];
-
-    const cur = new Date(monthGridStart);
-    while (cur <= monthGridEnd) {
-      const isoStr = cur.toISOString().split('T')[0];
-      const curDayOfWeek = cur.getUTCDay();
-      const isOffDay = curDayOfWeek === 5; // الجمعة إجازة
-      const isCurMonth = cur.getUTCMonth() === month;
-
-      monthDays.push({
-        date: isoStr,
-        dayNumber: cur.getUTCDate(),
-        dayName: ARABIC_WEEK_DAYS[curDayOfWeek === 6 ? 0 : curDayOfWeek + 1],
-        isCurrentMonth: isCurMonth,
-        isToday: isoStr === today,
-        isOffDay,
-        appointmentsCount: 0,
-      });
-      cur.setUTCDate(cur.getUTCDate() + 1);
-    }
-
-    const monthStartDate = monthDays[0].date;
-    const monthEndDate = monthDays[monthDays.length - 1].date;
-
-    const monthFilter: any = {
-      clinicDate: { $gte: monthStartDate, $lte: monthEndDate },
-      status: { $ne: 'CANCELLED' },
-    };
-    if (doctorId) monthFilter.doctorId = doctorId;
-
-    const rawMonthAppts = await Appointment.find(monthFilter).sort({ clinicDate: 1, startTime: 1 });
     const countByDate = new Map<string, number>();
     rawMonthAppts.forEach((a) => {
       countByDate.set(a.clinicDate, (countByDate.get(a.clinicDate) || 0) + 1);
@@ -641,24 +644,21 @@ export class AppointmentsService {
       d.appointmentsCount = countByDate.get(d.date) || 0;
     });
 
-    const monthAppointments = await Promise.all(
-      rawMonthAppts.map(async (a) => {
-        const p = await Patient.findById(a.patientId).select('fullName phone');
-        const apptDocName = await getDocName(a.doctorId);
-        return {
-          id: a.id,
-          clinicDate: a.clinicDate,
-          startTime: a.startTime || '09:00',
-          endTime: a.endTime || '',
-          patientName: p?.fullName || 'مريض',
-          doctorId: a.doctorId,
-          doctorName: apptDocName,
-          type: a.type,
-          status: a.status,
-          queueNumber: a.queueNumber,
-        };
-      })
-    );
+    const monthAppointments = rawMonthAppts.map((a) => {
+      const p = patientMap.get(String(a.patientId));
+      return {
+        id: a.id,
+        clinicDate: a.clinicDate,
+        startTime: a.startTime || '09:00',
+        endTime: a.endTime || '',
+        patientName: p?.fullName || 'مريض',
+        doctorId: a.doctorId,
+        doctorName: resolveDocNameSync(a.doctorId),
+        type: a.type,
+        status: a.status,
+        queueNumber: a.queueNumber,
+      };
+    });
 
     return {
       date,

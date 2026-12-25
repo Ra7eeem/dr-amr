@@ -25,6 +25,7 @@ import { RealtimeService } from './realtime/socket.server';
 import { ensureSeedData } from './scripts/seed';
 import { DrugsService } from './services/drugs.service';
 import { verifyServerLicense } from './security/license-verifier';
+import { User } from './models';
 
 const PORT = Number(process.env.PORT) || 4010;
 const HOST = '0.0.0.0';
@@ -39,10 +40,11 @@ async function bootstrap() {
     await connectDB();
     console.log('✅ [DB] MongoDB connection established successfully.');
 
-    await ensureSeedData();
-    await DrugsService.recalculateAllUsageCounts().catch((err) =>
-      console.warn('⚠️ [INIT] Usage count sync warning:', err)
-    );
+    // على أول تشغيل فقط ننتظر التهيئة الأولية قبل فتح المنفذ؛ في كل التشغيلات التالية نفتح المنفذ فوراً ونُشغّل التزامن في الخلفية
+    const hasSeededUsers = Boolean(await User.exists({}));
+    if (!hasSeededUsers) {
+      await ensureSeedData();
+    }
 
     const httpServer = http.createServer(app);
     RealtimeService.initialize(httpServer);
@@ -53,6 +55,17 @@ async function bootstrap() {
       console.log(`📚 [DOCS] Swagger UI: http://${HOST}:${PORT}/api-docs`);
       console.log(`⚡ [REALTIME] WebSocket ready on http://${HOST}:${PORT}`);
       console.log(`❤️  [HEALTH] Health check: http://${HOST}:${PORT}/health`);
+
+      setImmediate(async () => {
+        try {
+          if (hasSeededUsers) {
+            await ensureSeedData();
+          }
+          await DrugsService.recalculateAllUsageCounts();
+        } catch (err) {
+          console.warn('⚠️ [INIT] Background startup sync warning:', err);
+        }
+      });
     });
 
     const shutdown = async (signal: string) => {

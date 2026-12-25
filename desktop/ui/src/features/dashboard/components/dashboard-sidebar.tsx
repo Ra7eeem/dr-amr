@@ -45,8 +45,16 @@ export function DashboardSidebar({
 
   const config = ROLE_CONFIG[role] || ROLE_CONFIG.ADMIN;
   const { isMobile, setOpenMobile } = useSidebar();
+  const [pendingHref, setPendingHref] = React.useState<string | null>(null);
 
-  const handleItemClick = () => {
+  React.useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  const handleItemClick = (href?: string) => {
+    if (href && href !== pathname) {
+      setPendingHref(href);
+    }
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -67,7 +75,7 @@ export function DashboardSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              render={<Link href="/dashboard" onClick={handleItemClick} />}
+              render={<Link href="/dashboard" prefetch={true} onClick={() => handleItemClick('/dashboard')} />}
               className="hover:bg-white/5 active:bg-white/10 text-white hover:text-white px-2 group-data-[collapsible=icon]:justify-center"
             >
               <div className="flex items-center justify-between w-full group-data-[collapsible=icon]:justify-center">
@@ -93,10 +101,12 @@ export function DashboardSidebar({
           <SidebarGroupContent>
             <SidebarMenu className="gap-1.5">
               {config.navItems.map((item) => {
+                const effectivePath = pendingHref || pathname;
                 const isActive =
                   item.href === '/dashboard'
-                    ? pathname === '/dashboard' || pathname === '/dashboard/'
-                    : pathname?.startsWith(item.href);
+                    ? effectivePath === '/dashboard' || effectivePath === '/dashboard/'
+                    : effectivePath?.startsWith(item.href);
+                const isPending = pendingHref === item.href && pathname !== item.href;
 
                 const Icon = item.icon;
                 const rawTitle = (t as any).has?.(`nav.${item.id}`) ? t(`nav.${item.id}`) : (item.title || item.id);
@@ -112,14 +122,16 @@ export function DashboardSidebar({
                       render={
                         <Link
                           href={item.href}
-                          onClick={handleItemClick}
+                          prefetch={true}
+                          onClick={() => handleItemClick(item.href)}
                         />
                       }
                       className={cn(
-                        'h-11 px-3.5 rounded-xl font-bold transition-all text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:p-0',
+                        'h-11 px-3.5 rounded-xl font-bold transition-colors duration-100 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:p-0',
                         isActive
                           ? 'bg-[#0B7B5E] text-white hover:bg-[#09634C] hover:text-white font-black shadow-md'
-                          : 'text-slate-200 hover:text-white hover:bg-white/10 font-medium'
+                          : 'text-slate-200 hover:text-white hover:bg-white/10 font-medium',
+                        isPending && 'opacity-90'
                       )}
                     >
                       {/* أيقونة العنصر من lucide-react */}

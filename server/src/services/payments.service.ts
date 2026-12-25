@@ -128,44 +128,57 @@ export class PaymentsService {
     };
 
     const { Patient, User } = await import('../models');
-    const populated = await Promise.all(
-      payments.map(async (p) => {
-        const [appointment, patient, receivedBy] = await Promise.all([
-          Appointment.findById(p.appointmentId).select(
+    const payApptIds = Array.from(new Set(payments.map((p) => String(p.appointmentId)).filter(Boolean)));
+    const payPatientIds = Array.from(new Set(payments.map((p) => String(p.patientId)).filter(Boolean)));
+    const payReceivedIds = Array.from(new Set(payments.map((p) => String(p.receivedById)).filter(Boolean)));
+
+    const [apptsList, patientsList] = payments.length
+      ? await Promise.all([
+          Appointment.find({ _id: { $in: payApptIds } }).select(
             'clinicDate type startTime endTime totalAmount paidAmount remainingAmount paymentStatus isExempt exemptionReason doctorId',
           ),
-          Patient.findById(p.patientId).select('id fullName phone'),
-          User.findById(p.receivedById).select('id name username'),
-        ]);
+          Patient.find({ _id: { $in: payPatientIds } }).select('id fullName phone'),
+        ])
+      : [[], []];
 
-        let doctor = null;
-        if (appointment?.doctorId) {
-          doctor = await User.findById(appointment.doctorId).select('id name');
-        }
+    const payDoctorIds = Array.from(new Set(apptsList.map((a) => String(a.doctorId)).filter(Boolean)));
+    const allUserIds = Array.from(new Set([...payReceivedIds, ...payDoctorIds]));
+    const usersList = allUserIds.length
+      ? await User.find({ _id: { $in: allUserIds } }).select('id name username')
+      : [];
 
-        return {
-          ...p.toJSON(),
-          patient: patient ? { id: patient.id, fullName: patient.fullName, phone: patient.phone } : null,
-          doctor: doctor ? { id: doctor.id, name: doctor.name } : null,
-          receivedBy: receivedBy ? { id: receivedBy.id, name: receivedBy.name, username: receivedBy.username } : null,
-          appointment: appointment
-            ? {
-                id: appointment.id,
-                clinicDate: appointment.clinicDate,
-                type: appointment.type,
-                startTime: appointment.startTime || null,
-                endTime: appointment.endTime || null,
-                totalAmount: appointment.totalAmount,
-                paidAmount: appointment.paidAmount,
-                remainingAmount: appointment.remainingAmount,
-                paymentStatus: appointment.paymentStatus,
-                isExempt: appointment.isExempt,
-                exemptionReason: appointment.exemptionReason || null,
-              }
-            : null,
-        };
-      }),
-    );
+    const apptMap = new Map(apptsList.map((a) => [String(a.id), a]));
+    const patientMap = new Map(patientsList.map((pt) => [String(pt.id), pt]));
+    const userMap = new Map(usersList.map((u) => [String(u.id), u]));
+
+    const populated = payments.map((p) => {
+      const appointment = apptMap.get(String(p.appointmentId)) || null;
+      const patient = patientMap.get(String(p.patientId)) || null;
+      const receivedBy = userMap.get(String(p.receivedById)) || null;
+      const doctor = appointment?.doctorId ? userMap.get(String(appointment.doctorId)) || null : null;
+
+      return {
+        ...p.toJSON(),
+        patient: patient ? { id: patient.id, fullName: patient.fullName, phone: patient.phone } : null,
+        doctor: doctor ? { id: doctor.id, name: doctor.name } : null,
+        receivedBy: receivedBy ? { id: receivedBy.id, name: receivedBy.name, username: receivedBy.username } : null,
+        appointment: appointment
+          ? {
+              id: appointment.id,
+              clinicDate: appointment.clinicDate,
+              type: appointment.type,
+              startTime: appointment.startTime || null,
+              endTime: appointment.endTime || null,
+              totalAmount: appointment.totalAmount,
+              paidAmount: appointment.paidAmount,
+              remainingAmount: appointment.remainingAmount,
+              paymentStatus: appointment.paymentStatus,
+              isExempt: appointment.isExempt,
+              exemptionReason: appointment.exemptionReason || null,
+            }
+          : null,
+      };
+    });
 
     return {
       ...buildPaginatedResult(populated, total, page, pageSize),

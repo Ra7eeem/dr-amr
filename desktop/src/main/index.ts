@@ -204,21 +204,37 @@ async function bootServicesAndLoadUrl() {
     return;
   }
 
+  let uiPort = ProcessSupervisor.getFrontendPort();
+  let nextReady = false;
+
   if (config.mode === 'client') {
     const apiUrl = `http://${config.serverIp || '127.0.0.1'}:${config.serverPort || 4010}/api/v1`;
     appLog(`💻 [DESKTOP] Launching in Doctor Workstation Client Mode (Target: ${apiUrl})...`);
     await ProcessSupervisor.startNextFrontend(projectRoot, apiUrl);
+    uiPort = ProcessSupervisor.getFrontendPort();
+    appLog(`⏳ [DESKTOP] Waiting for Next.js UI on 127.0.0.1:${uiPort}...`);
+    nextReady = await ProcessSupervisor.waitForPort(uiPort, '127.0.0.1', 60000);
+    appLog(`🌐 [DESKTOP] Next.js UI on port ${uiPort} ready: ${nextReady}`);
   } else {
-    // Default to Server Mode (Reception Central Host)
-    appLog('🏥 [DESKTOP] Launching in Dr. Amr Central Server Mode...');
+    // Default to Server Mode (Reception Central Host) — تشغيل الخادم والواجهة بالتوازي لتسريع الإقلاع
+    appLog('🏥 [DESKTOP] Launching in Dr. Amr Central Server Mode (Parallel Boot)...');
     await ProcessSupervisor.ensureMongoRunning();
-    await ProcessSupervisor.startServerBackend(projectRoot);
-    appLog('⏳ [DESKTOP] Waiting for API Server on port 4010...');
-    const serverReady = await ProcessSupervisor.waitForPort(4010, '127.0.0.1', 60000);
-    appLog(`📡 [DESKTOP] API Server on port 4010 ready: ${serverReady}`);
+    await Promise.all([
+      ProcessSupervisor.startServerBackend(projectRoot),
+      ProcessSupervisor.startNextFrontend(projectRoot, 'http://127.0.0.1:4010/api/v1'),
+    ]);
+
+    uiPort = ProcessSupervisor.getFrontendPort();
+    appLog(`⏳ [DESKTOP] Waiting in parallel for API (4010) and UI (${uiPort})...`);
+    const [serverReady, frontendReady] = await Promise.all([
+      ProcessSupervisor.waitForPort(4010, '127.0.0.1', 60000),
+      ProcessSupervisor.waitForPort(uiPort, '127.0.0.1', 60000),
+    ]);
+    nextReady = frontendReady;
+    appLog(`📡 [DESKTOP] Parallel boot result — API 4010: ${serverReady}, UI ${uiPort}: ${nextReady}`);
 
     if (!serverReady) {
-      const isMongoUp = await ProcessSupervisor.waitForPort(27017, '127.0.0.1', 1500);
+      const isMongoUp = await ProcessSupervisor.checkPortOnce(27017, '127.0.0.1', 350);
       appLog(`🔍 [DIAGNOSTIC] MongoDB on port 27017 active: ${isMongoUp}`);
       if (mainWindow && !mainWindow.isDestroyed()) {
         const errorTitle = !isMongoUp ? 'قاعدة البيانات (MongoDB) متوقفة' : 'تعذر تشغيل خادم العيادة (API 4010)';
@@ -258,15 +274,7 @@ async function bootServicesAndLoadUrl() {
         return;
       }
     }
-
-    await ProcessSupervisor.startNextFrontend(projectRoot, 'http://127.0.0.1:4010/api/v1');
   }
-
-  // Wait for Next.js UI on the dynamically selected free local port (defaults to 3010)
-  const uiPort = ProcessSupervisor.getFrontendPort();
-  appLog(`⏳ [DESKTOP] Waiting for Next.js UI on 127.0.0.1:${uiPort}...`);
-  const nextReady = await ProcessSupervisor.waitForPort(uiPort, '127.0.0.1', 60000);
-  appLog(`🌐 [DESKTOP] Next.js UI on port ${uiPort} ready: ${nextReady}`);
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (nextReady) {
