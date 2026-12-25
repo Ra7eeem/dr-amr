@@ -245,10 +245,14 @@ export class SonarWatcher {
       // Fallback polling handles folders where fs.watch is unavailable
     }
 
-    // Periodic 1.8s scan guarantees reliability on Windows capture devices & SMB shares
+    // Periodic 4s fallback scan (fs.watch already handles instant local events; skips when minimized)
     this.pollTimer = setInterval(() => {
+      const wins = BrowserWindow.getAllWindows();
+      if (wins.length > 0 && wins.every((w) => w.isMinimized())) {
+        return;
+      }
       this.scanFiles(false);
-    }, 1800);
+    }, 4000);
 
     return {
       folder: cleanPath,

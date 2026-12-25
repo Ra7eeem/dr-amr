@@ -186,7 +186,7 @@
   }
   html {
     @apply font-sans;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -194,6 +194,27 @@
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading);
   }
+}
+
+/* تحسين الأداء على الأجهزة الضعيفة والقديمة: إلغاء فلاتر التمويه الثقيلة على كارت الشاشة والحركات الدائمة في الخلفية */
+.backdrop-blur,
+.backdrop-blur-xs,
+.backdrop-blur-sm,
+.backdrop-blur-md,
+.backdrop-blur-lg,
+.backdrop-blur-xl {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.animate-pulse,
+.animate-bounce {
+  animation: none !important;
+}
+
+.clinic-perf-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }
 
 @media print {

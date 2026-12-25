@@ -399,10 +399,10 @@ export function useTodayQueueQuery(initialData?: TodayQueueItem[], doctorId?: st
         },
         initialData,
         refetchInterval: () =>
-          getClinicRealtimeConnectionState() === 'connected' ? 30_000 : 5_000,
+          getClinicRealtimeConnectionState() === 'connected' ? 90_000 : 12_000,
         refetchIntervalInBackground: false,
-        refetchOnWindowFocus: true,
-        staleTime: 2_000,
+        refetchOnWindowFocus: false,
+        staleTime: 10_000,
     });
 }
 
@@ -426,11 +426,11 @@ export function useDoctorStatusQuery(doctorId?: string) {
             const data = await res.json();
             return data.payload || data.data || { status: 'AVAILABLE' };
         },
-        staleTime: 2_000,
+        staleTime: 10_000,
         refetchInterval: () =>
-          getClinicRealtimeConnectionState() === 'connected' ? 30_000 : 5_000,
-        refetchIntervalInBackground: true,
-        refetchOnWindowFocus: true,
+          getClinicRealtimeConnectionState() === 'connected' ? 90_000 : 12_000,
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: false,
     });
 }
 

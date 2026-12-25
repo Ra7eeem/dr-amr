@@ -32,6 +32,9 @@ export async function connectDB(): Promise<typeof mongoose> {
       .connect(mongoUri, {
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
         // @ts-ignore
         runtimeAdapters: { os },
       })

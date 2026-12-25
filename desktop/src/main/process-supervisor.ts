@@ -6,18 +6,84 @@ import http from 'http';
 import { app } from 'electron';
 import { LicenseManager } from './license-manager';
 
-function supervisorLog(msg: string) {
+let supervisorLogBuffer: string[] = [];
+let supervisorLogTimer: NodeJS.Timeout | null = null;
+
+function flushSupervisorLog() {
+  if (supervisorLogTimer) {
+    clearTimeout(supervisorLogTimer);
+    supervisorLogTimer = null;
+  }
+  if (supervisorLogBuffer.length === 0) return;
+  const chunk = supervisorLogBuffer.join('');
+  supervisorLogBuffer = [];
   try {
     const logPath = path.join(app.getPath('userData'), 'desktop.log');
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`, 'utf8');
+    fs.promises.appendFile(logPath, chunk, 'utf8').catch(() => {});
   } catch {}
-  console.log(msg);
+}
+
+function supervisorLog(msg: string) {
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  supervisorLogBuffer.push(line);
+  if (supervisorLogBuffer.length >= 25) {
+    flushSupervisorLog();
+  } else if (!supervisorLogTimer) {
+    supervisorLogTimer = setTimeout(flushSupervisorLog, 1500);
+  }
+  if (!app.isPackaged) {
+    console.log(msg);
+  }
 }
 
 export class ProcessSupervisor {
   private static children: ChildProcess[] = [];
   private static hasStopped = false;
   private static startedBackendServer = false;
+  private static activeFrontendPort = 3010;
+
+  static getFrontendPort(): number {
+    return this.activeFrontendPort;
+  }
+
+  static canBindPort(port: number, host = '127.0.0.1'): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const server = net.createServer();
+      server.unref();
+      server.once('error', () => {
+        try {
+          server.close();
+        } catch {}
+        resolve(false);
+      });
+      server.once('listening', () => {
+        server.close(() => resolve(true));
+      });
+      try {
+        server.listen(port, host);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  static async findAvailablePort(preferredPort = 3010, host = '127.0.0.1'): Promise<number> {
+    for (let port = preferredPort; port <= preferredPort + 25; port++) {
+      if (await this.canBindPort(port, host)) {
+        return port;
+      }
+    }
+    return new Promise<number>((resolve) => {
+      const server = net.createServer();
+      server.unref();
+      server.once('error', () => resolve(preferredPort));
+      server.listen(0, host, () => {
+        const addr = server.address();
+        const assigned = typeof addr === 'object' && addr ? addr.port : preferredPort;
+        server.close(() => resolve(assigned));
+      });
+    });
+  }
 
   static checkPortOnce(port: number, host: string): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
@@ -165,11 +231,24 @@ export class ProcessSupervisor {
     }
 
     if (mongodExe) {
-      supervisorLog(`🍃 [SUPERVISOR] Auto-starting MongoDB Community (${mongodExe})...`);
-      const mongoChild = spawn(mongodExe, ['--dbpath', dbPath, '--bind_ip', '127.0.0.1', '--port', '27017'], {
-        stdio: 'ignore',
-        detached: true,
-      });
+      supervisorLog(`🍃 [SUPERVISOR] Auto-starting MongoDB Community (${mongodExe}) with 256MB cache cap...`);
+      const mongoChild = spawn(
+        mongodExe,
+        [
+          '--dbpath',
+          dbPath,
+          '--bind_ip',
+          '127.0.0.1',
+          '--port',
+          '27017',
+          '--wiredTigerCacheSizeGB',
+          '0.25',
+        ],
+        {
+          stdio: 'ignore',
+          detached: true,
+        }
+      );
       mongoChild.unref();
       this.children.push(mongoChild);
 
@@ -256,6 +335,7 @@ export class ProcessSupervisor {
         ...process.env,
         PORT: '4010',
         NODE_ENV: 'production',
+        NODE_OPTIONS: '--max-old-space-size=256',
         CLINIC_SERVER_AUTHORIZED: 'true',
         CLINIC_MACHINE_HWID: machineId,
         CLINIC_LICENSE_KEY: rawLicKey,
@@ -272,11 +352,18 @@ export class ProcessSupervisor {
     });
 
     child.stdout?.on('data', (data) => {
-      supervisorLog(`[API-OUT] ${data.toString().trim()}`);
+      const text = data.toString().trim();
+      if (!text) return;
+      // في النسخة المثبتة نكتفي بتسجيل رسائل الإقلاع والأخطاء لمنع تضخم ملف اللوج وإبطاء القرص
+      if (!app.isPackaged || /running on|Connected|Error|ERROR|WARN|SEED|SOCKET/i.test(text)) {
+        supervisorLog(`[API-OUT] ${text.slice(0, 500)}`);
+      }
     });
 
     child.stderr?.on('data', (data) => {
-      supervisorLog(`[API-ERR] ${data.toString().trim()}`);
+      const text = data.toString().trim();
+      if (!text || text.includes('injected env')) return;
+      supervisorLog(`[API-ERR] ${text.slice(0, 800)}`);
     });
 
     this.hasStopped = false;
@@ -341,6 +428,7 @@ export class ProcessSupervisor {
     if (isAlreadyRunning) {
       const healthy = await this.isHttpHealthy(3010, '/');
       if (healthy) {
+        this.activeFrontendPort = 3010;
         supervisorLog('✅ [SUPERVISOR] Next.js UI Frontend is already running and healthy on port 3010.');
         return null;
       }
@@ -354,7 +442,15 @@ export class ProcessSupervisor {
         await new Promise((r) => setTimeout(r, 2500));
       }
     }
-    supervisorLog(`🚀 [SUPERVISOR] Starting Next.js UI Frontend in background (Connecting to ${apiUrl})...`);
+
+    // اختيار منفذ حر مضمون على 127.0.0.1 (يبدأ بـ 3010 وينتقل تلقائياً لـ 3011+ عند أي تعارض أو حجز ويندوز)
+    const uiPort = await this.findAvailablePort(3010, '127.0.0.1');
+    this.activeFrontendPort = uiPort;
+    if (uiPort !== 3010) {
+      supervisorLog(`ℹ️ [SUPERVISOR] Port 3010 unavailable on 127.0.0.1; switching Next.js UI automatically to free port ${uiPort}.`);
+    }
+
+    supervisorLog(`🚀 [SUPERVISOR] Starting Next.js UI Frontend on 127.0.0.1:${uiPort} (Connecting to ${apiUrl})...`);
     const resourcesDir = this.getResourcesDir(projectRoot);
     const desktopUiDir = path.resolve(projectRoot, 'desktop', 'ui');
 
@@ -384,22 +480,18 @@ export class ProcessSupervisor {
     if (!app.isPackaged) {
       // وضع التطوير (Live Development Mode): تشغيل Next.js dev server بالتحديث الفوري دائماً حتى لو وُجد مجلد standalone
       command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-      args = ['run', 'dev'];
+      args = ['exec', 'next', 'dev', '-p', String(uiPort), '-H', '127.0.0.1'];
       cwd = desktopUiDir;
     } else if (resolved) {
       args = [resolved.scriptPath];
       cwd = resolved.cwd;
     } else {
       command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-      args = ['run', 'dev'];
+      args = ['exec', 'next', 'dev', '-p', String(uiPort), '-H', '127.0.0.1'];
       cwd = desktopUiDir;
     }
 
     supervisorLog(`[SUPERVISOR] Frontend spawn: command=${command}, args=${args.join(' ')}, cwd=${cwd}`);
-
-    // تأكد من تحرير المنفذ قبل بدء التشغيل
-    this.killPort(3010);
-    await new Promise((r) => setTimeout(r, 500));
 
     const socketUrl = apiUrl.replace(/\/api\/v1\/?$/, '');
 
@@ -407,13 +499,14 @@ export class ProcessSupervisor {
       cwd,
       env: {
         ...process.env,
-        PORT: '3010',
-        HOSTNAME: '0.0.0.0',
+        PORT: String(uiPort),
+        HOSTNAME: '127.0.0.1',
+        NODE_OPTIONS: '--max-old-space-size=384',
         API_URL: apiUrl,
         NEXT_PUBLIC_API_URL: apiUrl,
         NEXT_PUBLIC_SOCKET_URL: socketUrl,
         NEXTAUTH_SECRET: 'dr_amr_clinic_nextauth_secret_9f8e7d6c5b4a32109876543210dramr',
-        NEXTAUTH_URL: 'http://127.0.0.1:3010',
+        NEXTAUTH_URL: `http://127.0.0.1:${uiPort}`,
         NEXT_AUTH_SESSION_COOKIE_NAME: 'dr-amr-clinic.session-token',
         NODE_ENV: !app.isPackaged ? 'development' : 'production',
       },
@@ -422,11 +515,17 @@ export class ProcessSupervisor {
     });
 
     child.stdout?.on('data', (data) => {
-      supervisorLog(`[NEXT-OUT] ${data.toString().trim()}`);
+      const text = data.toString().trim();
+      if (!text) return;
+      if (!app.isPackaged || /Ready|Listening|Error|ERROR|WARN/i.test(text)) {
+        supervisorLog(`[NEXT-OUT] ${text.slice(0, 500)}`);
+      }
     });
 
     child.stderr?.on('data', (data) => {
-      supervisorLog(`[NEXT-ERR] ${data.toString().trim()}`);
+      const text = data.toString().trim();
+      if (!text) return;
+      supervisorLog(`[NEXT-ERR] ${text.slice(0, 800)}`);
     });
 
     this.hasStopped = false;
@@ -454,10 +553,11 @@ export class ProcessSupervisor {
       }
     }
     this.children = [];
-    this.killPort(3010);
+    this.killPort(this.activeFrontendPort);
     if (this.startedBackendServer) {
       this.killPort(4010);
       this.startedBackendServer = false;
     }
+    flushSupervisorLog();
   }
 }

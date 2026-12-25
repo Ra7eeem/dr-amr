@@ -5,6 +5,8 @@ const withNextIntl = createNextIntlPlugin();
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
+  compress: true,
   allowedDevOrigins: ['127.0.0.1', 'localhost', '192.168.*'],
   /* config options here */
   experimental: {
@@ -20,6 +22,7 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'https',

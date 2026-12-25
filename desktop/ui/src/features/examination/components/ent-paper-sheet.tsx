@@ -208,6 +208,7 @@ const PaperTextarea = React.memo(
     rows = 1,
     readOnly = false,
     baseFontSize = 13,
+    fillHeight = false,
   }: {
     value?: string;
     onChange?: (val: string) => void;
@@ -217,6 +218,7 @@ const PaperTextarea = React.memo(
     rows?: number;
     readOnly?: boolean;
     baseFontSize?: number;
+    fillHeight?: boolean;
   }) {
     const ref = React.useRef<HTMLTextAreaElement>(null);
     const onChangeRef = React.useRef(onChange);
@@ -230,17 +232,21 @@ const PaperTextarea = React.memo(
     const syncHeight = React.useCallback(() => {
       const el = ref.current;
       if (!el || el.offsetParent === null) return;
+      if (fillHeight && !readOnly) {
+        el.style.height = '';
+        return;
+      }
       el.style.height = 'auto';
       const minHeight = rows * Math.round(baseFontSize * 1.45 * scale);
       el.style.height = `${Math.max(el.scrollHeight, minHeight)}px`;
-    }, [rows, baseFontSize, scale]);
+    }, [rows, baseFontSize, scale, fillHeight, readOnly]);
 
     React.useLayoutEffect(() => {
       syncHeight();
     }, [value, syncHeight]);
 
     React.useEffect(() => {
-      if (readOnly) return;
+      if (readOnly || fillHeight) return;
       const el = ref.current;
       if (!el || typeof ResizeObserver === 'undefined') return;
       const ro = new ResizeObserver(() => {
@@ -248,7 +254,7 @@ const PaperTextarea = React.memo(
       });
       ro.observe(el);
       return () => ro.disconnect();
-    }, [readOnly, syncHeight]);
+    }, [readOnly, fillHeight, syncHeight]);
 
     return (
       <textarea
@@ -260,6 +266,7 @@ const PaperTextarea = React.memo(
         onFocus={() => onFocusRef.current?.()}
         onChange={(e) => {
           onChangeRef.current?.(e.target.value);
+          if (fillHeight && !readOnly) return;
           e.target.style.height = 'auto';
           const minHeight = rows * Math.round(baseFontSize * 1.45 * scale);
           e.target.style.height = `${Math.max(e.target.scrollHeight, minHeight)}px`;
@@ -268,7 +275,11 @@ const PaperTextarea = React.memo(
           fontSize: `calc(${baseFontSize}px * ${scale})`,
           lineHeight: 1.45,
         }}
-        className={`w-full rounded-xl border border-slate-200 bg-white focus:border-[#0B7B5E] focus:ring-2 focus:ring-emerald-500/15 px-2.5 py-1.5 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none resize-none overflow-hidden transition-colors print:rounded-none print:border-0 print:border-b print:border-dotted print:border-black print:bg-transparent print:px-1 print:py-0.5 print:placeholder:text-transparent ${className}`}
+        className={`w-full rounded-xl border border-slate-200 bg-white focus:border-[#0B7B5E] focus:ring-2 focus:ring-emerald-500/15 px-2.5 py-1.5 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none resize-none transition-colors print:rounded-none print:border-0 print:border-b print:border-dotted print:border-black print:bg-transparent print:px-1 print:py-0.5 print:placeholder:text-transparent ${
+          fillHeight && !readOnly
+            ? 'flex-1 h-full min-h-[115px] overflow-y-auto'
+            : 'overflow-hidden'
+        } ${className}`}
       />
     );
   },
@@ -278,7 +289,8 @@ const PaperTextarea = React.memo(
     prev.rows === next.rows &&
     prev.placeholder === next.placeholder &&
     prev.className === next.className &&
-    prev.baseFontSize === next.baseFontSize
+    prev.baseFontSize === next.baseFontSize &&
+    prev.fillHeight === next.fillHeight
 );
 
 const MetricBox = React.memo(function MetricBox({
@@ -2807,8 +2819,8 @@ export function EntPaperSheet({
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px_minmax(0,1fr)] gap-3 items-stretch">
             {/* العمود الأيمن (في RTL): الرأس + الصدر + البطن */}
             <div className="flex flex-col justify-between gap-2.5">
-              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
                     <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
                     <span>الرأس والرقبة</span>
@@ -2816,7 +2828,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-slate-400">Head &amp; Neck</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.head || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('head', v)}
@@ -2825,8 +2838,8 @@ export function EntPaperSheet({
                 />
               </div>
 
-              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
                     <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
                     <span>الصدر والقلب</span>
@@ -2834,7 +2847,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-slate-400">Chest &amp; CVS</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.chest || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('chest', v)}
@@ -2843,8 +2857,8 @@ export function EntPaperSheet({
                 />
               </div>
 
-              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
                     <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                     <span>البطن</span>
@@ -2852,7 +2866,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-slate-400">Abdomen</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.abdomen || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('abdomen', v)}
@@ -2885,8 +2900,8 @@ export function EntPaperSheet({
 
             {/* العمود الأيسر (في RTL): الإيدين + الرجلين + ملاحظات الكلى */}
             <div className="flex flex-col justify-between gap-2.5">
-              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                     <span>الإيدين (الأطراف العلوية)</span>
@@ -2894,7 +2909,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-slate-400">Arms &amp; Hands</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.arms || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('arms', v)}
@@ -2903,8 +2919,8 @@ export function EntPaperSheet({
                 />
               </div>
 
-              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
                     <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
                     <span>الرجلين (الأطراف السفلية)</span>
@@ -2912,7 +2928,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-slate-400">Legs &amp; Feet</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.legs || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('legs', v)}
@@ -2921,8 +2938,8 @@ export function EntPaperSheet({
                 />
               </div>
 
-              <div className="flex-1 rounded-xl border border-rose-200/90 bg-rose-50/35 p-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-1">
+              <div className="flex-1 flex flex-col rounded-xl border border-rose-200/90 bg-rose-50/35 p-2.5 gap-1.5">
+                <div className="flex items-center justify-between gap-1 shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-rose-950">
                     <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
                     <span>فحص الكلى والجنبين</span>
@@ -2930,7 +2947,8 @@ export function EntPaperSheet({
                   <span className="text-[10px] font-bold text-rose-400">Renal Angles</span>
                 </div>
                 <PaperTextarea
-                  rows={2}
+                  rows={4}
+                  fillHeight
                   value={internalMed.systemic.kidneysNotes || ''}
                   readOnly={isPrintOnly}
                   onChange={(v) => setSystemic('kidneysNotes', v)}
@@ -3360,7 +3378,7 @@ export function EntPaperSheet({
                 for (const xl of extraLabs) labsTextParts.push(`${xl.label}: ${xl.value}`);
 
                 return (
-                  <div key={card.id} className="bg-white text-[11.5px]">
+                  <div key={card.id} className="bg-white text-[11.5px] clinic-perf-card print:[content-visibility:visible]">
                     <button
                       type="button"
                       onClick={() =>

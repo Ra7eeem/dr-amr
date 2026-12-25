@@ -12,21 +12,103 @@ import { SonarWatcher } from './sonar-watcher';
 // Register custom local protocol for instant Ultrasound / Sonar video playback with Range seeking
 SonarWatcher.registerSchemePrivileges();
 
-export function appLog(msg: string) {
-  try {
-    const logPath = path.join(app.getPath('userData'), 'desktop.log');
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`, 'utf8');
-  } catch { }
-  console.log(msg);
+// ─── Low-Spec Clinic PC Optimizations (RAM / Disk / GPU) ───────────────────────
+const TOTAL_RAM_GB = os.totalmem() / (1024 * 1024 * 1024);
+const CPU_CORES = Math.max(1, os.cpus().length);
+const IS_LOW_SPEC_PC = TOTAL_RAM_GB <= 4.5 || CPU_CORES <= 2;
+
+try {
+  // تقليل استهلاك الذاكرة والقرص وكارت الشاشة لتعمل المنظومة بسلاسة على الأجهزة الضعيفة والقديمة
+  app.commandLine.appendSwitch(
+    'js-flags',
+    IS_LOW_SPEC_PC ? '--max-old-space-size=256' : '--max-old-space-size=384'
+  );
+  app.commandLine.appendSwitch('disk-cache-size', String(40 * 1024 * 1024));
+  app.commandLine.appendSwitch(
+    'disable-features',
+    'HardwareMediaKeyHandling,MediaRouter,CalculateNativeWinOcclusion,Translate,BackForwardCache,Vulkan,SkiaGraphite'
+  );
+  app.commandLine.appendSwitch('disable-background-networking');
+  app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+
+  // إيقاف تسريع كارت الشاشة تلقائياً على الأجهزة ذات الرام المنخفضة جداً أو عند تفعيل المستخدم له
+  const bootCfg = ConfigManager.load();
+  if (bootCfg.disableHardwareAcceleration === true || TOTAL_RAM_GB <= 3.5) {
+    app.disableHardwareAcceleration();
+  }
+} catch {}
+
+// ─── Lightweight Buffered Logger with Automatic 2MB Rotation ───────────────────
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
+let logBuffer: string[] = [];
+let logFlushTimer: NodeJS.Timeout | null = null;
+let logInitialized = false;
+
+function getLogFilePath(): string {
+  return path.join(app.getPath('userData'), 'desktop.log');
 }
 
-appLog(`--- APP PROCESS LAUNCHED (PID: ${process.pid}, isPackaged: ${app.isPackaged}) ---`);
+function rotateLogIfOversized(logPath: string) {
+  try {
+    if (fs.existsSync(logPath)) {
+      const stat = fs.statSync(logPath);
+      if (stat.size > MAX_LOG_BYTES) {
+        const oldPath = `${logPath}.old`;
+        try {
+          if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+        } catch {}
+        fs.renameSync(logPath, oldPath);
+      }
+    }
+  } catch {}
+}
+
+function flushLogBuffer(sync = false) {
+  if (logFlushTimer) {
+    clearTimeout(logFlushTimer);
+    logFlushTimer = null;
+  }
+  if (logBuffer.length === 0) return;
+  const chunk = logBuffer.join('');
+  logBuffer = [];
+  try {
+    const logPath = getLogFilePath();
+    if (!logInitialized) {
+      logInitialized = true;
+      rotateLogIfOversized(logPath);
+    }
+    if (sync) {
+      fs.appendFileSync(logPath, chunk, 'utf8');
+    } else {
+      fs.promises.appendFile(logPath, chunk, 'utf8').catch(() => {});
+    }
+  } catch {}
+}
+
+export function appLog(msg: string) {
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  logBuffer.push(line);
+  if (logBuffer.length >= 25) {
+    flushLogBuffer(false);
+  } else if (!logFlushTimer) {
+    logFlushTimer = setTimeout(() => flushLogBuffer(false), 1500);
+  }
+  if (!app.isPackaged) {
+    console.log(msg);
+  }
+}
+
+appLog(
+  `--- APP PROCESS LAUNCHED (PID: ${process.pid}, isPackaged: ${app.isPackaged}, RAM: ${TOTAL_RAM_GB.toFixed(1)}GB, CPUs: ${CPU_CORES}, lowSpec: ${IS_LOW_SPEC_PC}) ---`
+);
 
 process.on('uncaughtException', (err) => {
   appLog(`[FATAL UNCAUGHT] ${err?.stack || err}`);
+  flushLogBuffer(true);
 });
 process.on('unhandledRejection', (reason) => {
   appLog(`[FATAL REJECTION] ${reason}`);
+  flushLogBuffer(true);
 });
 
 let mainWindow: BrowserWindow | null = null;
@@ -180,15 +262,16 @@ async function bootServicesAndLoadUrl() {
     await ProcessSupervisor.startNextFrontend(projectRoot, 'http://127.0.0.1:4010/api/v1');
   }
 
-  // Wait for Next.js UI on port 3010
-  appLog('⏳ [DESKTOP] Waiting for Next.js UI on port 3010...');
-  const nextReady = await ProcessSupervisor.waitForPort(3010, '127.0.0.1', 60000);
-  appLog(`🌐 [DESKTOP] Next.js UI on port 3010 ready: ${nextReady}`);
+  // Wait for Next.js UI on the dynamically selected free local port (defaults to 3010)
+  const uiPort = ProcessSupervisor.getFrontendPort();
+  appLog(`⏳ [DESKTOP] Waiting for Next.js UI on 127.0.0.1:${uiPort}...`);
+  const nextReady = await ProcessSupervisor.waitForPort(uiPort, '127.0.0.1', 60000);
+  appLog(`🌐 [DESKTOP] Next.js UI on port ${uiPort} ready: ${nextReady}`);
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (nextReady) {
-      appLog('🚀 [DESKTOP] Loading http://127.0.0.1:3010 in main window.');
-      mainWindow.loadURL('http://127.0.0.1:3010');
+      appLog(`🚀 [DESKTOP] Loading http://127.0.0.1:${uiPort} in main window.`);
+      mainWindow.loadURL(`http://127.0.0.1:${uiPort}`);
     } else {
       appLog('❌ [DESKTOP] Next.js UI timed out. Showing fallback error page.');
       mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`
@@ -211,7 +294,7 @@ async function bootServicesAndLoadUrl() {
           <div class="card">
             <div class="icon">⏱️</div>
             <h2>استغرق بدء الواجهة وقتاً أطول من المتوقع</h2>
-            <p>قد تكون الخدمة بصدد التهيئة لأول مرة أو هناك تعارض في منفذ التشغيل (Port 3010).</p>
+            <p>قد تكون الخدمة بصدد التهيئة لأول مرة أو هناك تعارض في منفذ التشغيل (Port ${uiPort}).</p>
             <div class="actions">
               <button class="btn-primary" onclick="location.reload()">إعادة المحاولة</button>
               <button class="btn-secondary" onclick="if (window.electronAPI && window.electronAPI.openSetup) { window.electronAPI.openSetup(); } else { location.reload(); }">إعدادات الوضع والاتصال</button>
@@ -243,6 +326,32 @@ function buildMenu() {
           accelerator: 'CmdOrCtrl+R',
           click: () => {
             BrowserWindow.getFocusedWindow()?.reload() ?? mainWindow?.reload();
+          },
+        },
+        {
+          label: 'وضع التوافق للأجهزة الضعيفة (إيقاف تسريع كارت الشاشة)',
+          type: 'checkbox',
+          checked: Boolean(ConfigManager.load().disableHardwareAcceleration),
+          click: (menuItem: any) => {
+            const next = Boolean(menuItem.checked);
+            ConfigManager.save({ disableHardwareAcceleration: next });
+            dialog
+              .showMessageBox({
+                type: 'info',
+                title: 'إعدادات الأداء',
+                message: next
+                  ? 'تم تفعيل وضع التوافق للأجهزة الضعيفة (إيقاف تسريع كارت الشاشة). أعد تشغيل البرنامج لتطبيق التغيير.'
+                  : 'تم إعادة تفعيل تسريع كارت الشاشة القياسي. أعد تشغيل البرنامج لتطبيق التغيير.',
+                buttons: ['إعادة التشغيل الآن', 'لاحقاً'],
+                defaultId: 0,
+              })
+              .then((res) => {
+                if (res.response === 0) {
+                  ProcessSupervisor.stopAll();
+                  app.relaunch();
+                  app.exit(0);
+                }
+              });
           },
         },
         { type: 'separator' },
@@ -470,10 +579,12 @@ function attachWindowHelpers(win: BrowserWindow) {
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     // النوافذ الداخلية للمنظومة (كشف، ملف مريض، روشتة) تفتح كنوافذ ديسكتوب مستقلة بكامل الصلاحيات
+    const uiPort = ProcessSupervisor.getFrontendPort();
     const isInternal =
+      url.includes(`localhost:${uiPort}`) ||
+      url.includes(`127.0.0.1:${uiPort}`) ||
       url.includes('localhost:3010') ||
       url.includes('127.0.0.1:3010') ||
-      url.includes(':3010') ||
       url.startsWith('data:') ||
       !url.startsWith('http');
 
@@ -494,6 +605,9 @@ function attachWindowHelpers(win: BrowserWindow) {
             contextIsolation: true,
             sandbox: false,
             spellcheck: false,
+            backgroundThrottling: true,
+            enableWebSQL: false,
+            v8CacheOptions: 'bypassHeatCheck',
           },
         },
       };
@@ -570,6 +684,9 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      backgroundThrottling: true,
+      enableWebSQL: false,
+      v8CacheOptions: 'bypassHeatCheck',
     },
   });
 
@@ -666,7 +783,8 @@ ipcMain.handle('app:go-to-login', async () => {
   }
   await bootServicesAndLoadUrl();
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.loadURL('http://127.0.0.1:3010/auth/login');
+    const uiPort = ProcessSupervisor.getFrontendPort();
+    mainWindow.loadURL(`http://127.0.0.1:${uiPort}/auth/login`);
   }
   return { success: true };
 });
@@ -679,7 +797,7 @@ ipcMain.handle('app:open-setup', async () => {
 });
 
 ipcMain.handle('app:open-new-window', async (event, urlOrPath: string, windowTitle?: string) => {
-  let baseOrigin = 'http://127.0.0.1:3010';
+  let baseOrigin = `http://127.0.0.1:${ProcessSupervisor.getFrontendPort()}`;
   try {
     const senderUrl = event.sender.getURL();
     if (senderUrl && (senderUrl.startsWith('http://') || senderUrl.startsWith('https://'))) {
@@ -710,6 +828,9 @@ ipcMain.handle('app:open-new-window', async (event, urlOrPath: string, windowTit
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      backgroundThrottling: true,
+      enableWebSQL: false,
+      v8CacheOptions: 'bypassHeatCheck',
     },
   });
 
@@ -1079,12 +1200,14 @@ if (gotTheLock) {
   app.on('window-all-closed', () => {
     SonarWatcher.stop();
     ProcessSupervisor.stopAll();
+    flushLogBuffer(true);
     if (process.platform !== 'darwin') {
       app.exit(0);
     }
   });
 
   app.on('before-quit', () => {
+    flushLogBuffer(true);
     SonarWatcher.stop();
     ProcessSupervisor.stopAll();
   });

@@ -68,8 +68,6 @@ export async function getTodayWaitingAppointmentsApi(
     }
 
     const data: ApiResponse<TodayQueueItem[]> = await res.json();
-    console.log("URL : " , `${process.env.API_URL}/queue/today${queryParams}`);
-    console.log(data);
 
     if (data.code === 401) {
       redirect('/auth/login?expired=true');

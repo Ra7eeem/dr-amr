@@ -306,28 +306,43 @@ export class AppointmentsService {
       Appointment.countDocuments(filter),
     ]);
 
-    const populated = await Promise.all(
-      appointments.map(async (appt) => {
-        const [patient, doctor, visit] = await Promise.all([
-          Patient.findById(appt.patientId).select('id fullName phone gender dateOfBirth'),
-          User.findById(appt.doctorId).select('id name'),
-          Visit.findOne({ appointmentId: appt.id }).select('id status'),
-        ]);
+    const patientIds = Array.from(new Set(appointments.map((a) => String(a.patientId)).filter(Boolean)));
+    const doctorIds = Array.from(new Set(appointments.map((a) => String(a.doctorId)).filter(Boolean)));
+    const apptIds = appointments.map((a) => String(a.id));
 
-        const remaining = Boolean(appt.isExempt) ? 0 : Math.max(0, appt.remainingAmount || 0);
-        const isPaid = Boolean(appt.isExempt) || appt.paymentStatus === 'PAID' || (appt.totalAmount > 0 && remaining === 0);
-        const hasRem = !appt.isExempt && remaining > 0;
+    const [patientsList, doctorsList, visitsList] = appointments.length
+      ? await Promise.all([
+          Patient.find({ _id: { $in: patientIds } }).select('id fullName phone gender dateOfBirth'),
+          User.find({ _id: { $in: doctorIds } }).select('id name'),
+          Visit.find({ appointmentId: { $in: apptIds } }).select('id appointmentId status'),
+        ])
+      : [[], [], []];
 
-        return {
-          ...appt.toJSON(),
-          isFullyPaid: isPaid,
-          hasRemaining: hasRem,
-          patient: patient ? patient.toJSON() : null,
-          doctor: doctor ? doctor.toJSON() : null,
-          visit: visit ? visit.toJSON() : null,
-        };
-      }),
-    );
+    const patientMap = new Map(patientsList.map((p) => [String(p.id), p]));
+    const doctorMap = new Map(doctorsList.map((d) => [String(d.id), d]));
+    const visitMap = new Map(visitsList.map((v) => [String(v.appointmentId), v]));
+
+    const populated = appointments.map((appt) => {
+      const patient = patientMap.get(String(appt.patientId)) || null;
+      const doctor = doctorMap.get(String(appt.doctorId)) || null;
+      const visit = visitMap.get(String(appt.id)) || null;
+
+      const remaining = Boolean(appt.isExempt) ? 0 : Math.max(0, appt.remainingAmount || 0);
+      const isPaid =
+        Boolean(appt.isExempt) ||
+        appt.paymentStatus === 'PAID' ||
+        (appt.totalAmount > 0 && remaining === 0);
+      const hasRem = !appt.isExempt && remaining > 0;
+
+      return {
+        ...appt.toJSON(),
+        isFullyPaid: isPaid,
+        hasRemaining: hasRem,
+        patient: patient ? patient.toJSON() : null,
+        doctor: doctor ? doctor.toJSON() : null,
+        visit: visit ? visit.toJSON() : null,
+      };
+    });
 
     return buildPaginatedResult(populated, total, page, pageSize);
   }

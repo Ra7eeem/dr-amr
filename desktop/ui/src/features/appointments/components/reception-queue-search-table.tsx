@@ -149,12 +149,12 @@ export function ReceptionQueueSearchTable({
     const timer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const intervalMs =
-        getClinicRealtimeConnectionState() === 'connected' ? 30_000 : 5_000;
+        getClinicRealtimeConnectionState() === 'connected' ? 90_000 : 15_000;
       if (Date.now() - lastPollAt >= intervalMs) {
         lastPollAt = Date.now();
         void syncQueueNow();
       }
-    }, 5000);
+    }, 15_000);
 
     return () => {
       isMounted = false;

@@ -9,6 +9,7 @@ export interface AppConfig {
   lastConnectedAt?: string;
   sonarWatchFolder?: string;
   sonarAutoAttach?: boolean;
+  disableHardwareAcceleration?: boolean;
 }
 
 const DEFAULT_CONFIG: AppConfig = {

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cairo, Readex_Pro, Geist, Geist_Mono, Inter } from "next/font/google";
+import { Cairo, Readex_Pro, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { cn } from "cn";
 import { getLocale } from "next-intl/server";
@@ -8,25 +8,21 @@ import { Providers } from "@/shared/providers";
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
   variable: "--font-cairo",
-  weight: ["400", "500", "600", "700", "800", "900"],
+  weight: ["400", "600", "700", "800"],
+  display: "swap",
 });
 
 const readexPro = Readex_Pro({
   subsets: ["arabic", "latin"],
   variable: "--font-readex",
-  weight: ["400", "500", "600", "700"],
-});
-
-const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: ["600", "700"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
 });
 
 export const viewport: Viewport = {
@@ -118,7 +114,7 @@ export default async function RootLayout({
     <html
       lang={locale}
       dir={locale === "ar" ? "rtl" : "ltr"}
-      className={cn("h-full", "antialiased", "scroll-smooth", cairo.variable, readexPro.variable, "font-sans", geistSans.variable, geistMono.variable)}
+      className={cn("h-full", "antialiased", cairo.variable, readexPro.variable, "font-sans", geistMono.variable)}
     >
       <body className="min-h-full flex flex-col" dir={locale === "ar" ? "rtl" : "ltr"}>
         <Providers locale={locale}>{children}</Providers>
