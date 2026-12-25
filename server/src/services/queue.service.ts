@@ -131,6 +131,7 @@ export class QueueService {
         isExempt: Boolean(appt.isExempt),
         bpSystolic: appt.bpSystolic || '',
         bpDiastolic: appt.bpDiastolic || '',
+        rbs: appt.rbs || '',
       };
     });
   }

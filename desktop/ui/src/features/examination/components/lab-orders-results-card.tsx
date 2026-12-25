@@ -449,12 +449,15 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
     setNeedQuery('');
   };
 
-  const handleUpdateNeedItem = (id: string, nextName: string) => {
+  const handleUpdateNeedItem = (
+    id: string,
+    partial: Partial<Pick<InvestigationItem, 'name' | 'revealed'>>
+  ) => {
     onChangeInvestigations((prev) => {
       const existing = getNonEmptyRequestedLabs(prev);
       return syncInvestigationsNeedList(
         prev,
-        existing.map((it) => (it.id === id ? { ...it, name: nextName } : it))
+        existing.map((it) => (it.id === id ? { ...it, ...partial } : it))
       );
     });
   };
@@ -1078,25 +1081,39 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
               })}
             </div>
 
-            {/* Numbered list of requested labs */}
+            {/* Numbered list of requested labs (with optional same-day result field) */}
             {needList.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
                 {needList.map((item, idx) => (
-                  <div key={item.id || idx} className="px-2.5 py-1.5 flex items-center gap-2">
+                  <div
+                    key={item.id || idx}
+                    className="px-2.5 py-1.5 flex flex-wrap items-center gap-2"
+                  >
                     <span className="font-mono font-black text-indigo-800 w-5 text-center shrink-0">
                       {idx + 1}.
                     </span>
                     <input
                       type="text"
                       value={item.name}
-                      onChange={(e) => handleUpdateNeedItem(item.id, e.target.value)}
+                      onChange={(e) => handleUpdateNeedItem(item.id, { name: e.target.value })}
                       onBlur={(e) => {
                         if (e.target.value.trim()) {
                           setCustomLabs(saveCustomLabTest(e.target.value));
                         }
                       }}
                       aria-label="Requested lab test name"
-                      className="flex-1 font-mono font-bold text-xs text-slate-900 bg-transparent focus:outline-none focus:bg-slate-50 rounded px-1 py-0.5"
+                      className="flex-1 min-w-[170px] font-mono font-bold text-xs text-slate-900 bg-transparent focus:outline-none focus:bg-slate-50 rounded px-1 py-0.5"
+                    />
+                    <input
+                      type="text"
+                      dir="auto"
+                      value={item.revealed || ''}
+                      onChange={(e) =>
+                        handleUpdateNeedItem(item.id, { revealed: e.target.value })
+                      }
+                      placeholder="Result (optional if done today)..."
+                      aria-label="Result for requested lab"
+                      className="w-44 sm:w-52 h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-mono font-bold text-emerald-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500"
                     />
                     <button
                       type="button"

@@ -50,6 +50,7 @@ export interface IAppointment extends Document {
   exemptionReason?: string;
   bpSystolic?: string;
   bpDiastolic?: string;
+  rbs?: string;
   notes?: string;
   attachments?: IAttachmentMeta[];
   createdById: string;
@@ -110,6 +111,7 @@ const AppointmentSchema = new Schema(
     exemptionReason: { type: String },
     bpSystolic: { type: String },
     bpDiastolic: { type: String },
+    rbs: { type: String },
     notes: { type: String },
     attachments: [
       {

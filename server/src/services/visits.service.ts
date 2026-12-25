@@ -639,6 +639,9 @@ export class VisitsService {
       { 'entExamination.internalMed.radiologyOrders.notes': vTokenRegex },
       { 'entExamination.internalMed.radiologyResults.studyName': vTokenRegex },
       { 'entExamination.internalMed.radiologyResults.summary': vTokenRegex },
+      { 'entExamination.investigations.needList.name': vTokenRegex },
+      { 'entExamination.investigations.presentList.name': vTokenRegex },
+      { 'entExamination.investigations.presentList.revealed': vTokenRegex },
       { 'entExamination.sonarMedia.label': vTokenRegex },
       { 'entExamination.sonarMedia.notes': vTokenRegex },
       { 'entExamination.sonarMedia.fileName': vTokenRegex },
@@ -841,6 +844,11 @@ export class VisitsService {
         collectSectionStrings(ent.internalMed.ultrasound, 'تقرير السونار (Ultrasound)', 'INVESTIGATIONS');
         collectSectionStrings(ent.internalMed.radiologyOrders, 'Radiology Orders', 'INVESTIGATIONS');
         collectSectionStrings(ent.internalMed.radiologyResults, 'Radiology Results', 'INVESTIGATIONS');
+      }
+
+      if (ent.investigations && typeof ent.investigations === 'object') {
+        collectSectionStrings(ent.investigations.presentList, 'Lab Results', 'INVESTIGATIONS');
+        collectSectionStrings(ent.investigations.needList, 'Requested Labs', 'INVESTIGATIONS');
       }
 
       if (Array.isArray(ent.sonarMedia)) {

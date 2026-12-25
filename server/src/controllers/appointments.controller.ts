@@ -41,6 +41,7 @@ export class AppointmentsController {
       status: result.status,
       bpSystolic: result.bpSystolic || '',
       bpDiastolic: result.bpDiastolic || '',
+      rbs: result.rbs || '',
     });
     sendSuccess(res, result, { message: 'Appointment updated successfully' });
   });

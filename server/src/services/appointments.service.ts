@@ -232,6 +232,7 @@ export class AppointmentsService {
       exemptionReason,
       bpSystolic: dto.bpSystolic !== undefined && String(dto.bpSystolic).trim() ? String(dto.bpSystolic).trim() : null,
       bpDiastolic: dto.bpDiastolic !== undefined && String(dto.bpDiastolic).trim() ? String(dto.bpDiastolic).trim() : null,
+      rbs: dto.rbs !== undefined && String(dto.rbs).trim() ? String(dto.rbs).trim() : null,
       notes: notes || null,
       attachments: normalizedAttachments,
       createdById: actor.id,
@@ -925,6 +926,7 @@ export class AppointmentsService {
           vitals: {
             ...(appt.bpSystolic ? { bpSystolic: appt.bpSystolic } : {}),
             ...(appt.bpDiastolic ? { bpDiastolic: appt.bpDiastolic } : {}),
+            ...(appt.rbs ? { rbs: appt.rbs } : {}),
           },
           renalHistory: {
             dm: Boolean(prevRh.dm),
@@ -1042,7 +1044,7 @@ export class AppointmentsService {
               visitJson.entExamination.internalMed?.labs?.labDate || appt.clinicDate;
           }
         }
-        if (appt.bpSystolic || appt.bpDiastolic) {
+        if (appt.bpSystolic || appt.bpDiastolic || appt.rbs) {
           const curIm = (visitJson.entExamination.internalMed || {}) as Record<string, any>;
           const curVitals = (curIm.vitals || {}) as Record<string, any>;
           if (!String(curVitals.bpSystolic || '').trim() && appt.bpSystolic) {
@@ -1050,6 +1052,9 @@ export class AppointmentsService {
           }
           if (!String(curVitals.bpDiastolic || '').trim() && appt.bpDiastolic) {
             curVitals.bpDiastolic = appt.bpDiastolic;
+          }
+          if (!String(curVitals.rbs || '').trim() && appt.rbs) {
+            curVitals.rbs = appt.rbs;
           }
           visitJson.entExamination.internalMed = {
             ...curIm,
@@ -1645,7 +1650,11 @@ export class AppointmentsService {
       const cleanDia = String(dto.bpDiastolic || '').trim();
       appt.bpDiastolic = cleanDia || undefined;
     }
-    if (dto.bpSystolic !== undefined || dto.bpDiastolic !== undefined) {
+    if (dto.rbs !== undefined) {
+      const cleanRbs = String(dto.rbs || '').trim();
+      appt.rbs = cleanRbs || undefined;
+    }
+    if (dto.bpSystolic !== undefined || dto.bpDiastolic !== undefined || dto.rbs !== undefined) {
       const openVisit = await Visit.findOne({ appointmentId: appt.id, status: 'OPEN' });
       if (openVisit) {
         const ent = (openVisit.entExamination || {}) as Record<string, any>;
@@ -1666,6 +1675,14 @@ export class AppointmentsService {
           const curDia = String(vitals.bpDiastolic || '').trim();
           if (!curDia || curDia === prevDia) {
             vitals.bpDiastolic = appt.bpDiastolic || '';
+            changed = true;
+          }
+        }
+        if (dto.rbs !== undefined) {
+          const prevRbs = String(before.rbs || '').trim();
+          const curRbs = String(vitals.rbs || '').trim();
+          if (!curRbs || curRbs === prevRbs) {
+            vitals.rbs = appt.rbs || '';
             changed = true;
           }
         }

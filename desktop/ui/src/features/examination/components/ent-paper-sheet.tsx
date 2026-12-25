@@ -52,18 +52,17 @@ import {
   QUICK_SYMPTOM_CHIPS,
 } from '../utils/nephrology-calculators';
 import {
-  QUICK_REQUESTED_LAB_PANELS,
-  QUICK_REQUESTED_LAB_SHORTCUTS,
-  addRequestedLabPanel,
-  getEditableRequestedLabs,
   getNonEmptyRequestedLabs,
   normalizeLabName,
-  syncInvestigationsNeedList,
-  toggleRequestedLab,
 } from '../utils/requested-labs';
 import { SonarLiveHub } from './sonar-live-hub';
 import { BodyExaminationDiagram } from './body-examination-diagram';
 import { UrineCultureCard, type UrineCultureHistoryRow } from './urine-culture-card';
+import {
+  LabOrdersResultsCard,
+  type LabResultHistoryRow,
+  type PendingLabOrderRow,
+} from './lab-orders-results-card';
 import {
   formatUrineCultureSummary,
   hasNonEmptyUrineCulture,
@@ -365,10 +364,14 @@ const MetricBox = React.memo(function MetricBox({
       } print:p-1 print:rounded-none print:bg-transparent print:border-slate-300`}
     >
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[10.5px] font-black text-slate-700 leading-tight truncate">
+        <span dir="ltr" className="text-[10.5px] font-black text-slate-700 leading-tight truncate">
           {label}
         </span>
-        {unit && <span className="text-[9.5px] font-bold text-slate-400 font-mono">{unit}</span>}
+        {unit && (
+          <span dir="ltr" className="text-[9.5px] font-bold text-slate-400 font-mono">
+            {unit}
+          </span>
+        )}
       </div>
       <input
         ref={inputRef}
@@ -422,6 +425,7 @@ interface UnifiedHistoryCard {
   ultrasound?: UltrasoundReportData;
   radiologyOrders?: RadiologyOrderItem[];
   radiologyResults?: RadiologyResultItem[];
+  investigations?: EntExaminationData['investigations'];
   sonarMedia?: SonarMediaAttachment[];
   diagnosis?: string;
   treatmentNotes?: string;
@@ -502,8 +506,6 @@ export function EntPaperSheet({
   const [showSymptomChips, setShowSymptomChips] = useState(false);
   const [showDetailedExam, setShowDetailedExam] = useState(false);
   const [showExtraLabs, setShowExtraLabs] = useState(false);
-  const [showPresentNeedLabs, setShowPresentNeedLabs] = useState(false);
-  const [showNeedShortcuts, setShowNeedShortcuts] = useState(false);
   const [showDetailedUs, setShowDetailedUs] = useState(false);
   const [collapsedHistoryIds, setCollapsedHistoryIds] = useState<Record<string, boolean>>({});
   const [showAllOlderCards, setShowAllOlderCards] = useState(false);
@@ -913,6 +915,129 @@ export function EntPaperSheet({
     return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [datedEntries, previousVisits]);
 
+  // التحاليل المطلوبة في الزيارات السابقة ولم يُسجّل لها نتيجة بعد (تظهر تلقائياً لإدخال نتيجتها الآن)
+  const pendingPreviousLabOrders: PendingLabOrderRow[] = useMemo(() => {
+    // نبني قائمة زمنية من الأقدم للأحدث حتى لا يُلغي تحليل قديم (نفس الاسم) طلباً جديداً في زيارة أحدث
+    const timeline: Array<{
+      visitNumber: number;
+      visitDate: string;
+      inv?: EntExaminationData['investigations'];
+    }> = [];
+
+    // previousVisits مرتبة من الأحدث للأقدم، فنقرؤها بالعكس (من الأقدم للأحدث)
+    for (let i = previousVisits.length - 1; i >= 0; i--) {
+      const pv = previousVisits[i];
+      const pvDate = pv.activeEntryDate || pv.clinicDate || '';
+      if (Array.isArray(pv.datedEntries)) {
+        for (let j = pv.datedEntries.length - 1; j >= 0; j--) {
+          const sub = pv.datedEntries[j];
+          timeline.push({
+            visitNumber: pv.visitNumber,
+            visitDate: sub.recordedDate || pvDate,
+            inv: sub.investigations,
+          });
+        }
+      }
+      timeline.push({
+        visitNumber: pv.visitNumber,
+        visitDate: pvDate,
+        inv: pv.investigations,
+      });
+    }
+
+    // datedEntries للزيارة الحالية (من الأقدم للأحدث)
+    for (let i = datedEntries.length - 1; i >= 0; i--) {
+      const entry = datedEntries[i];
+      timeline.push({
+        visitNumber: currentVisitNum,
+        visitDate: entry.recordedDate || '',
+        inv: entry.investigations,
+      });
+    }
+
+    const pendingMap = new Map<string, PendingLabOrderRow>();
+
+    for (const step of timeline) {
+      // 1. أي نتيجة مسجلة في هذه الخطوة تغلق الطلبات السابقة المطابقة لها فقط
+      if (Array.isArray(step.inv?.presentList)) {
+        for (const p of step.inv.presentList) {
+          const hasVal =
+            Boolean(String(p?.revealed || '').trim()) ||
+            (Array.isArray(p?.attachments) && p.attachments.length > 0);
+          if (!hasVal) continue;
+          if (p.orderId) {
+            for (const [k, row] of pendingMap.entries()) {
+              if (row.item.id === p.orderId) pendingMap.delete(k);
+            }
+          }
+          if (p.name?.trim()) {
+            pendingMap.delete(normalizeLabName(p.name));
+          }
+        }
+      }
+
+      // 2. أي تحاليل مطلوبة في هذه الخطوة (ولم تُكتب لها نتيجة مباشرة في نفس السطر) تضاف كـ Pending
+      const requested = getNonEmptyRequestedLabs(step.inv);
+      for (const item of requested) {
+        if (String(item.revealed || '').trim()) continue;
+        const normName = normalizeLabName(item.name);
+        if (!normName) continue;
+        pendingMap.set(normName, {
+          item,
+          visitNumber: step.visitNumber,
+          visitDate: step.visitDate,
+        });
+      }
+    }
+
+    return Array.from(pendingMap.values()).reverse();
+  }, [datedEntries, previousVisits, currentVisitNum]);
+
+  // سجل نتائج التحاليل السابقة (Present) عبر الزيارات
+  const historyLabResults: LabResultHistoryRow[] = useMemo(() => {
+    const rows: LabResultHistoryRow[] = [];
+    const pushFromInv = (
+      inv: EntExaminationData['investigations'] | undefined,
+      prefix: string,
+      badgeText: string,
+      fallbackDate: string
+    ) => {
+      if (!Array.isArray(inv?.presentList)) return;
+      inv.presentList.forEach((item, idx) => {
+        const hasVal =
+          Boolean(String(item?.revealed || '').trim()) ||
+          (Array.isArray(item?.attachments) && item.attachments.length > 0);
+        if (!item?.name?.trim() || !hasVal) return;
+        rows.push({
+          id: `${prefix}_${item.id || idx}`,
+          date: item.date || fallbackDate,
+          badgeText,
+          item,
+        });
+      });
+    };
+
+    for (const entry of datedEntries) {
+      pushFromInv(entry.investigations, `de_lab_${entry.id}`, 'Saved Entry', entry.recordedDate || '');
+    }
+    for (const pv of previousVisits) {
+      const pvDate = pv.activeEntryDate || pv.clinicDate || '';
+      pushFromInv(pv.investigations, `pv_lab_${pv.id}`, `Visit #${pv.visitNumber}`, pvDate);
+      if (Array.isArray(pv.datedEntries)) {
+        for (const sub of pv.datedEntries) {
+          pushFromInv(
+            sub.investigations,
+            `pv_sub_lab_${pv.id}_${sub.id}`,
+            `Visit #${pv.visitNumber}`,
+            sub.recordedDate || pvDate
+          );
+        }
+      }
+    }
+
+    return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [datedEntries, previousVisits]);
+
   const latestPriorVitals = vitalsHistoryRows[0]?.vitals;
   const latestPriorLabs = labsHistoryRows[0]?.labs;
 
@@ -991,6 +1116,7 @@ export function EntPaperSheet({
         ultrasound: pv.ultrasound,
         radiologyOrders: pv.radiologyOrders,
         radiologyResults: pv.radiologyResults,
+        investigations: pv.investigations,
         sonarMedia: pv.sonarMedia,
         diagnosis: pv.diagnosis,
         treatmentNotes: pv.treatmentNotes,
@@ -1272,6 +1398,15 @@ export function EntPaperSheet({
       minute: '2-digit',
     });
     const hadLabs = hasNonEmptyLabs(internalMed.labs);
+    const hadInv =
+      getNonEmptyRequestedLabs(examData.investigations).length > 0 ||
+      (Array.isArray(examData.investigations?.presentList) &&
+        examData.investigations!.presentList.some(
+          (p) =>
+            String(p?.revealed || '').trim().length > 0 ||
+            (Array.isArray(p?.attachments) && p.attachments.length > 0)
+        ));
+    const shouldArchive = hadLabs || hadInv;
 
     onChange((prev) => {
       const baseIm = prev.internalMed
@@ -1283,7 +1418,7 @@ export function EntPaperSheet({
         : createDefaultInternalMedExam();
 
       const existingEntries = Array.isArray(prev.datedEntries) ? prev.datedEntries : [];
-      const nextEntries = hadLabs
+      const nextEntries = shouldArchive
         ? [
             {
               id: `entry_l_${Date.now()}`,
@@ -1291,6 +1426,7 @@ export function EntPaperSheet({
               recordedTime: nowTime,
               kind: 'labs_only' as const,
               labs: { ...baseIm.labs },
+              investigations: prev.investigations ? { ...prev.investigations } : undefined,
             },
             ...existingEntries,
           ]
@@ -1301,17 +1437,18 @@ export function EntPaperSheet({
         activeEntryDate: today,
         activeEntryMode: 'added_now',
         datedEntries: nextEntries,
+        investigations: hadInv ? {} : prev.investigations,
         internalMed: {
           ...baseIm,
-          labs: hadLabs ? { labDate: today } : { ...baseIm.labs, labDate: today },
+          labs: shouldArchive ? { labDate: today } : { ...baseIm.labs, labDate: today },
         },
       };
     });
 
-    if (hadLabs) {
-      toast.success(`تم حفظ التحاليل السابقة بتاريخ ${prevDate} — أدخل التحاليل الجديدة (البيانات الآن ✓)`);
+    if (shouldArchive) {
+      toast.success(`Previous labs saved (${prevDate}) — ready for new lab results ✓`);
     } else {
-      toast.info(`جاهز لإدخال التحاليل الجديدة (البيانات الآن · ${today})`);
+      toast.info(`Ready to enter new labs (${today})`);
     }
     onRequestQuickSave?.();
     setTimeout(() => creatinineInputRef.current?.focus(), 80);
@@ -1508,6 +1645,7 @@ export function EntPaperSheet({
               ltKidneySummary: baseIm.ultrasound?.ltKidney?.summary || '',
               radiologyOrders: Array.isArray(baseIm.radiologyOrders) ? [...baseIm.radiologyOrders] : [],
               radiologyResults: Array.isArray(baseIm.radiologyResults) ? [...baseIm.radiologyResults] : [],
+              investigations: prev.investigations ? { ...prev.investigations } : undefined,
               diagnosis: prev.diagnosis || '',
               treatmentNotes: prev.treatmentNotes || '',
               followUpDate: prev.followUpDate || '',
@@ -1542,6 +1680,7 @@ export function EntPaperSheet({
         treatmentNotes: '',
         followUpDate: '',
         sonarMedia: [],
+        investigations: {},
         activeEntryDate: today,
         activeEntryMode: 'added_now',
         datedEntries: nextEntries,
@@ -1772,42 +1911,6 @@ export function EntPaperSheet({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPrintOnly]);
-
-  // فحوصات إضافية (Present & Need)
-  const presentList =
-    examData.investigations?.presentList && examData.investigations.presentList.length > 0
-      ? examData.investigations.presentList
-      : [
-          {
-            id: 'p1',
-            name: examData.investigations?.present || '',
-            revealed: examData.investigations?.presentRevealed || '',
-          },
-        ];
-
-  const needList = getEditableRequestedLabs(examData.investigations);
-  const nonEmptyPresentLabs = presentList.filter(
-    (item) =>
-      String(item?.name || '').trim().length > 0 ||
-      String(item?.revealed || '').trim().length > 0
-  );
-  const nonEmptyNeedLabs = getNonEmptyRequestedLabs(examData.investigations);
-  const selectedNeedLabKeys = new Set(
-    nonEmptyNeedLabs.map((item) => normalizeLabName(item.name))
-  );
-
-  const updateInvList = (
-    which: 'presentList' | 'needList',
-    updated: Array<{ id: string; name: string; revealed?: string }>
-  ) => {
-    onChange((prev) => ({
-      ...prev,
-      investigations:
-        which === 'needList'
-          ? syncInvestigationsNeedList(prev.investigations, updated)
-          : { ...prev.investigations, [which]: updated },
-    }));
-  };
 
   // ملاحظات متابعة سريعة
   const getOrdinalLabel = (n: number) =>
@@ -2603,18 +2706,18 @@ export function EntPaperSheet({
 
         {/* ============================================================== */}
         {/* ============================================================== */}
-        {/* 2. التحاليل ووظائف الكلى (Indigo) — مرتبة حسب أولوية الكشف     */}
+        {/* 2. Laboratory Investigations & Renal Function (Indigo)         */}
         {/* ============================================================== */}
         <section
           id="section-labs"
           className="bg-white rounded-2xl border border-indigo-200/80 border-s-4 border-s-indigo-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div dir="ltr" className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
                 <FlaskConical className="w-3.5 h-3.5 text-indigo-600 print:hidden" />
                 <h2 className="text-xs font-black">
-                  2. التحاليل ووظائف الكلى ({isAddedNowMode ? 'البيانات الآن' : 'البيانات الحالية'})
+                  2. Laboratory Investigations ({isAddedNowMode ? 'New Entry' : 'Current Visit'})
                 </h2>
               </span>
               {egfrResult && (
@@ -2639,10 +2742,10 @@ export function EntPaperSheet({
                   type="button"
                   onClick={handleAddNewLabsEntry}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer"
-                  title="حفظ أرقام التحاليل الحالية بالتاريخ وإدخال تحاليل جديدة الآن"
+                  title="Archive current lab values with date and enter new labs"
                 >
                   <Plus className="w-3 h-3 stroke-[2.5]" />
-                  <span>+ تحاليل جديدة بالتاريخ</span>
+                  <span>New Dated Lab Entry</span>
                 </button>
 
                 <button
@@ -2650,21 +2753,23 @@ export function EntPaperSheet({
                   onClick={() => setShowExtraLabs((v) => !v)}
                   className="px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-[11px] font-bold text-slate-600 hover:text-indigo-700 cursor-pointer"
                 >
-                  {showExtraLabs ? 'إخفاء التحاليل الإضافية ▲' : '+ باقي التحاليل (Uric / LFT / Ca / PTH)'}
+                  {showExtraLabs
+                    ? 'Hide Additional Labs ▲'
+                    : '+ Additional Labs (Uric / LFT / Ca2+ / iPTH)'}
                 </button>
               </div>
             )}
           </div>
 
-          {/* التحاليل اليومية الأساسية (أعلى أولوية في الباطنة والكلى) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {/* Core Renal & Internal Medicine Labs */}
+          <div dir="ltr" className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <MetricBox
               inputRef={creatinineInputRef}
-              label="Creatinine"
+              label="Serum Creatinine"
               unit="mg/dL"
               hint={
                 latestPriorLabs?.creatinine
-                  ? `السابق: ${latestPriorLabs.creatinine}`
+                  ? `Prev: ${latestPriorLabs.creatinine}`
                   : undefined
               }
               value={internalMed.labs.creatinine}
@@ -2674,9 +2779,9 @@ export function EntPaperSheet({
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="Urea / BUN"
+              label="Blood Urea / BUN"
               unit="mg/dL"
-              hint={latestPriorLabs?.urea ? `السابق: ${latestPriorLabs.urea}` : undefined}
+              hint={latestPriorLabs?.urea ? `Prev: ${latestPriorLabs.urea}` : undefined}
               value={internalMed.labs.urea}
               onChange={(v) => setLab('urea', v)}
               placeholder="30"
@@ -2684,9 +2789,9 @@ export function EntPaperSheet({
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="K+"
+              label="Potassium (K+)"
               unit="mEq/L"
-              hint={latestPriorLabs?.k ? `السابق: ${latestPriorLabs.k}` : undefined}
+              hint={latestPriorLabs?.k ? `Prev: ${latestPriorLabs.k}` : undefined}
               value={internalMed.labs.k}
               onChange={(v) => setLab('k', v)}
               placeholder="4.2"
@@ -2697,9 +2802,9 @@ export function EntPaperSheet({
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="Na+"
+              label="Sodium (Na+)"
               unit="mEq/L"
-              hint={latestPriorLabs?.na ? `السابق: ${latestPriorLabs.na}` : undefined}
+              hint={latestPriorLabs?.na ? `Prev: ${latestPriorLabs.na}` : undefined}
               value={internalMed.labs.na}
               onChange={(v) => setLab('na', v)}
               placeholder="138"
@@ -2710,9 +2815,9 @@ export function EntPaperSheet({
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="Hb"
+              label="Hemoglobin (Hb)"
               unit="g/dL"
-              hint={latestPriorLabs?.hb ? `السابق: ${latestPriorLabs.hb}` : undefined}
+              hint={latestPriorLabs?.hb ? `Prev: ${latestPriorLabs.hb}` : undefined}
               value={internalMed.labs.hb}
               onChange={(v) => setLab('hb', v)}
               placeholder="12.5"
@@ -2722,7 +2827,7 @@ export function EntPaperSheet({
             <MetricBox
               label="HbA1c"
               unit="%"
-              hint={latestPriorLabs?.hba1c ? `السابق: ${latestPriorLabs.hba1c}` : undefined}
+              hint={latestPriorLabs?.hba1c ? `Prev: ${latestPriorLabs.hba1c}` : undefined}
               value={internalMed.labs.hba1c}
               onChange={(v) => setLab('hba1c', v)}
               placeholder="6.5"
@@ -2730,18 +2835,18 @@ export function EntPaperSheet({
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="Urine ACR"
+              label="Urine ACR (uACR)"
               unit="mg/g"
-              hint={latestPriorLabs?.acr ? `السابق: ${latestPriorLabs.acr}` : undefined}
+              hint={latestPriorLabs?.acr ? `Prev: ${latestPriorLabs.acr}` : undefined}
               value={internalMed.labs.acr || internalMed.labs.urineProtein}
               onChange={(v) => setLab('acr', v)}
               placeholder="< 30"
               readOnly={isPrintOnly}
             />
             <MetricBox
-              label="Pus / RBC"
-              unit="Urine"
-              hint={latestPriorLabs?.urinePus ? `السابق: ${latestPriorLabs.urinePus}` : undefined}
+              label="Urine Pus / RBCs"
+              unit="/HPF"
+              hint={latestPriorLabs?.urinePus ? `Prev: ${latestPriorLabs.urinePus}` : undefined}
               value={internalMed.labs.urinePus}
               onChange={(v) => setLab('urinePus', v)}
               placeholder="2-4"
@@ -2749,20 +2854,20 @@ export function EntPaperSheet({
             />
           </div>
 
-          {/* التحاليل التكميلية والدورية (مرتبة حسب الأولوية ومطوية افتراضياً) */}
+          {/* Additional Periodic Labs */}
           {showExtraLabs && (
-            <div className="pt-1.5 border-t border-slate-100">
+            <div dir="ltr" className="pt-1.5 border-t border-slate-100">
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                 <MetricBox label="Uric Acid" unit="mg/dL" value={internalMed.labs.uricAcid} onChange={(v) => setLab('uricAcid', v)} placeholder="5.5" readOnly={isPrintOnly} />
-                <MetricBox label="ALT / AST" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25/24" readOnly={isPrintOnly} />
-                <MetricBox label="Albumin" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
-                <MetricBox label="Ca++" unit="mg/dL" value={internalMed.labs.ca} onChange={(v) => setLab('ca', v)} placeholder="9.2" readOnly={isPrintOnly} />
-                <MetricBox label="PO4" unit="mg/dL" value={internalMed.labs.po4} onChange={(v) => setLab('po4', v)} placeholder="3.8" readOnly={isPrintOnly} />
-                <MetricBox label="HCO3" unit="mEq/L" value={internalMed.labs.hco3} onChange={(v) => setLab('hco3', v)} placeholder="24" readOnly={isPrintOnly} />
-                <MetricBox label="LDL / TG" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
-                <MetricBox label="Ferritin" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
-                <MetricBox label="PTH" unit="pg/mL" value={internalMed.labs.pth} onChange={(v) => setLab('pth', v)} placeholder="45" readOnly={isPrintOnly} />
-                <MetricBox label="Vit D" unit="ng/mL" value={internalMed.labs.vitD} onChange={(v) => setLab('vitD', v)} placeholder="32" readOnly={isPrintOnly} />
+                <MetricBox label="ALT / AST" unit="U/L" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25/24" readOnly={isPrintOnly} />
+                <MetricBox label="S. Albumin" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
+                <MetricBox label="Calcium (Ca2+)" unit="mg/dL" value={internalMed.labs.ca} onChange={(v) => setLab('ca', v)} placeholder="9.2" readOnly={isPrintOnly} />
+                <MetricBox label="Phosphorus (PO4)" unit="mg/dL" value={internalMed.labs.po4} onChange={(v) => setLab('po4', v)} placeholder="3.8" readOnly={isPrintOnly} />
+                <MetricBox label="Bicarbonate (HCO3-)" unit="mEq/L" value={internalMed.labs.hco3} onChange={(v) => setLab('hco3', v)} placeholder="24" readOnly={isPrintOnly} />
+                <MetricBox label="LDL / TG" unit="mg/dL" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
+                <MetricBox label="S. Ferritin" unit="ng/mL" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
+                <MetricBox label="iPTH" unit="pg/mL" value={internalMed.labs.pth} onChange={(v) => setLab('pth', v)} placeholder="45" readOnly={isPrintOnly} />
+                <MetricBox label="25-OH Vit D" unit="ng/mL" value={internalMed.labs.vitD} onChange={(v) => setLab('vitD', v)} placeholder="32" readOnly={isPrintOnly} />
               </div>
             </div>
           )}
@@ -2780,248 +2885,44 @@ export function EntPaperSheet({
             isPrintOnly={isPrintOnly}
           />
 
-          {/* قسم فحوصات حاضرة ومطلوبة (Present & Need) — مطوي افتراضياً لهدوء ورقة الكشف */}
-          {(!isPrintOnly || nonEmptyPresentLabs.length > 0 || nonEmptyNeedLabs.length > 0) && (
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 overflow-hidden print:border-0 print:bg-transparent">
-              {!isPrintOnly && (
-                <button
-                  type="button"
-                  onClick={() => setShowPresentNeedLabs((v) => !v)}
-                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-100/70 transition-colors cursor-pointer print:hidden"
-                >
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <span className="font-black text-slate-700 shrink-0">
-                      فحوصات حاضرة ومطلوبة (Present &amp; Need)
-                    </span>
-                    {nonEmptyPresentLabs.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[10px] font-bold shrink-0">
-                        حاضرة: {nonEmptyPresentLabs.length}
-                      </span>
-                    )}
-                    {nonEmptyNeedLabs.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#0B7B5E] border border-emerald-200 text-[10px] font-black shrink-0">
-                        مطلوبة للروشتة: {nonEmptyNeedLabs.length}
-                      </span>
-                    )}
-                    {!showPresentNeedLabs && nonEmptyNeedLabs.length > 0 && (
-                      <span className="text-[10.5px] font-bold text-slate-500 truncate max-w-[360px]">
-                        ({nonEmptyNeedLabs.map((i) => i.name).join(' • ')})
-                      </span>
-                    )}
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 shrink-0">
-                    <span>{showPresentNeedLabs ? 'إغلاق' : 'فتح التفاصيل'}</span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                        showPresentNeedLabs ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </span>
-                </button>
-              )}
+          {/* Lab Orders & Follow-Up Results (Present & Requested — Synced with Rx Back Page) */}
+          <LabOrdersResultsCard
+            investigations={examData.investigations}
+            pendingPreviousLabOrders={pendingPreviousLabOrders}
+            historyLabResults={historyLabResults}
+            defaultDate={activeEntryDate}
+            patientName={patient?.fullName || ''}
+            onChangeInvestigations={(updater) =>
+              onChange((prev) => ({
+                ...prev,
+                investigations: updater(prev.investigations),
+              }))
+            }
+            isPrintOnly={isPrintOnly}
+          />
 
-              {(showPresentNeedLabs || isPrintOnly) && (
-                <div className="p-2.5 border-t border-slate-200/70 bg-white grid grid-cols-1 md:grid-cols-2 gap-3 text-xs print:border-0 print:p-0">
-                  {/* فحوصات حاضرة */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-slate-700">فحوصات حاضرة (Present):</span>
-                      {!isPrintOnly && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateInvList('presentList', [
-                              ...presentList,
-                              { id: 'p_' + Date.now(), name: '', revealed: '' },
-                            ])
-                          }
-                          className="text-[11px] font-bold text-[#0B7B5E] hover:underline cursor-pointer print:hidden"
-                        >
-                          + إضافة
-                        </button>
-                      )}
-                    </div>
-                    {(isPrintOnly ? nonEmptyPresentLabs : presentList).map((item, idx) => (
-                      <div key={item.id || idx} className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={item.name || ''}
-                          onChange={(e) => {
-                            const next = [...presentList];
-                            next[idx] = { ...next[idx], name: e.target.value };
-                            updateInvList('presentList', next);
-                          }}
-                          placeholder="اسم الفحص..."
-                          readOnly={isPrintOnly}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-xs focus:outline-none focus:border-indigo-500"
-                        />
-                        <input
-                          type="text"
-                          value={item.revealed || ''}
-                          onChange={(e) => {
-                            const next = [...presentList];
-                            next[idx] = { ...next[idx], revealed: e.target.value };
-                            updateInvList('presentList', next);
-                          }}
-                          placeholder="النتيجة..."
-                          readOnly={isPrintOnly}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-xs focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* فحوصات مطلوبة (متزامنة مع ظهر الروشتة) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                      <span className="font-black text-indigo-950">
-                        فحوصات مطلوبة (Need — تُطبع في ظهر الروشتة):
-                      </span>
-                      {!isPrintOnly && (
-                        <div className="flex items-center gap-2 print:hidden">
-                          <button
-                            type="button"
-                            onClick={() => setShowNeedShortcuts((v) => !v)}
-                            className="text-[10.5px] font-bold text-indigo-700 hover:underline cursor-pointer"
-                          >
-                            {showNeedShortcuts ? 'إخفاء الاختصارات ▲' : '+ اختصارات سريعة ▼'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateInvList('needList', [
-                                ...needList,
-                                { id: 'n_' + Date.now(), name: '', revealed: '' },
-                              ])
-                            }
-                            className="text-[11px] font-bold text-[#0B7B5E] hover:underline cursor-pointer"
-                          >
-                            + خانة
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {!isPrintOnly && showNeedShortcuts && (
-                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5 print:hidden">
-                        <div className="flex flex-wrap gap-1">
-                          {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
-                            <button
-                              key={panel.id}
-                              type="button"
-                              onClick={() =>
-                                onChange((prev) => ({
-                                  ...prev,
-                                  investigations: addRequestedLabPanel(
-                                    prev.investigations,
-                                    panel.labs
-                                  ),
-                                }))
-                              }
-                              title={panel.labs.join(' + ')}
-                              className="px-2 py-0.5 rounded-lg bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-[10px] font-black transition-colors cursor-pointer"
-                            >
-                              + {panel.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {QUICK_REQUESTED_LAB_SHORTCUTS.map((sc) => {
-                            const isSelected = selectedNeedLabKeys.has(
-                              normalizeLabName(sc.value)
-                            );
-                            return (
-                              <button
-                                key={sc.id}
-                                type="button"
-                                onClick={() =>
-                                  onChange((prev) => ({
-                                    ...prev,
-                                    investigations: toggleRequestedLab(
-                                      prev.investigations,
-                                      sc.value
-                                    ),
-                                  }))
-                                }
-                                title={`${sc.value} — ${sc.hintAr}`}
-                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-[#0B7B5E] text-white border-[#0B7B5E]'
-                                    : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
-                                }`}
-                              >
-                                {isSelected ? '✓ ' : '+ '}
-                                {sc.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-1">
-                      {(isPrintOnly ? nonEmptyNeedLabs : needList).map((item, idx) => (
-                        <div key={item.id || idx} className="flex items-center gap-1.5">
-                          <span className="text-[11px] font-black text-indigo-800 font-mono w-5 text-center shrink-0">
-                            {idx + 1}.
-                          </span>
-                          <input
-                            type="text"
-                            dir="auto"
-                            value={item.name || ''}
-                            onChange={(e) => {
-                              const next = [...needList];
-                              next[idx] = { ...next[idx], name: e.target.value };
-                              updateInvList('needList', next);
-                            }}
-                            placeholder="اسم الفحص المطلوب..."
-                            readOnly={isPrintOnly}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-bold text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
-                          />
-                          {!isPrintOnly && (needList.length > 1 || Boolean(item.name?.trim())) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = needList.filter((_, i) => i !== idx);
-                                updateInvList('needList', next);
-                              }}
-                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer print:hidden"
-                              title="حذف الفحص"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* جدول التحاليل السابقة بالتاريخ (ملموم: تحاليل فقط بدون تكرار) */}
+          {/* Labs History Table (LTR clinical columns so K+, Na+, eGFR render accurately) */}
           {labsHistoryRows.length > 0 && (
-            <div className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
+            <div dir="ltr" className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
               <div className="overflow-x-auto">
-                <table className="w-full text-right border-collapse text-[11px]">
+                <table className="w-full text-left border-collapse text-[11px]">
                   <thead>
                     <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
-                      <th className="py-1 px-2 whitespace-nowrap">التاريخ / الحالة</th>
+                      <th className="py-1 px-2 whitespace-nowrap">Date / Status</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Creat (eGFR)</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Hb</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
-                      <th className="py-1 px-2 whitespace-nowrap text-center">ACR</th>
-                      <th className="py-1 px-2 whitespace-nowrap">أخرى</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">uACR</th>
+                      <th className="py-1 px-2 whitespace-nowrap">Other / C&amp;S</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-indigo-100/70">
                     <tr className="bg-emerald-50/75 font-bold">
                       <td className="py-1 px-2 whitespace-nowrap">
                         <span className="px-1.5 py-0.2 rounded bg-[#0B7B5E] text-white text-[10px] font-black me-1">
-                          {isAddedNowMode ? 'البيانات الآن' : 'الحالية'}
+                          {isAddedNowMode ? 'New Entry' : 'Current'}
                         </span>
                         <span dir="ltr" className="font-mono font-black text-emerald-950">
                           {activeEntryDate}
@@ -3934,6 +3835,51 @@ export function EntPaperSheet({
                                   </button>
                                 ))}
                             </div>
+                          </div>
+                        )}
+                        {(card.investigations?.presentList?.some(
+                          (p) =>
+                            String(p?.revealed || '').trim() ||
+                            (Array.isArray(p?.attachments) && p.attachments.length > 0)
+                        ) ||
+                          getNonEmptyRequestedLabs(card.investigations).length > 0) && (
+                          <div dir="ltr" className="text-left text-[11px] space-y-0.5">
+                            {card.investigations?.presentList?.some(
+                              (p) =>
+                                String(p?.revealed || '').trim() ||
+                                (Array.isArray(p?.attachments) && p.attachments.length > 0)
+                            ) && (
+                              <div>
+                                <strong className="text-emerald-900">Lab Results:</strong>{' '}
+                                <span className="font-mono font-bold">
+                                  {card.investigations.presentList
+                                    .filter(
+                                      (p) =>
+                                        String(p?.revealed || '').trim() ||
+                                        (Array.isArray(p?.attachments) && p.attachments.length > 0)
+                                    )
+                                    .map(
+                                      (p) =>
+                                        `${p.name}: ${p.revealed?.trim() || `${p.attachments?.length || 0} file(s)`}`
+                                    )
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                            {getNonEmptyRequestedLabs(card.investigations).length > 0 && (
+                              <div>
+                                <strong className="text-indigo-900">Labs Ordered:</strong>{' '}
+                                <span className="font-mono font-bold">
+                                  {getNonEmptyRequestedLabs(card.investigations)
+                                    .map((it) =>
+                                      it.revealed?.trim()
+                                        ? `${it.name} (${it.revealed.trim()})`
+                                        : it.name
+                                    )
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                         {(card.radiologyOrders?.some(hasNonEmptyRadiologyOrder) ||

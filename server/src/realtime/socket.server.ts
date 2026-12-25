@@ -172,6 +172,7 @@ export class RealtimeService {
     status?: string;
     bpSystolic?: string;
     bpDiastolic?: string;
+    rbs?: string;
   }) {
     if (!this.io) return;
     this.io.emit('appointment:updated', {
