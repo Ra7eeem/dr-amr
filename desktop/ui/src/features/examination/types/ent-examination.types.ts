@@ -86,6 +86,11 @@ export interface InvestigationItem {
   id: string;
   name: string;
   revealed?: string;
+  orderId?: string;
+  date?: string;
+  requestedDate?: string;
+  requestedVisitNumber?: number;
+  attachments?: RadiologyAttachment[];
 }
 
 export interface EntInvestigations {
@@ -131,6 +136,7 @@ export interface DatedClinicalEntry {
   ltKidneySummary?: string;
   radiologyOrders?: RadiologyOrderItem[];
   radiologyResults?: RadiologyResultItem[];
+  investigations?: EntInvestigations;
   diagnosis?: string;
   treatmentNotes?: string;
   followUpDate?: string;
@@ -433,6 +439,7 @@ export interface PreviousVisitSummary {
   ultrasound?: UltrasoundReportData;
   radiologyOrders?: RadiologyOrderItem[];
   radiologyResults?: RadiologyResultItem[];
+  investigations?: EntInvestigations;
   sonarMedia?: SonarMediaAttachment[];
   prescriptionItems?: PrescriptionMedicine[];
   activeEntryDate?: string;

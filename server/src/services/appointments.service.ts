@@ -1154,6 +1154,10 @@ export class AppointmentsService {
         const radiologyResults = Array.isArray(ent.internalMed?.radiologyResults)
           ? ent.internalMed.radiologyResults
           : [];
+        const investigations =
+          ent.investigations && typeof ent.investigations === 'object'
+            ? ent.investigations
+            : {};
         const sonarMedia = Array.isArray(ent.sonarMedia) ? ent.sonarMedia : [];
         const datedEntries = Array.isArray(ent.datedEntries) ? ent.datedEntries : [];
         const additionalVisits = Array.isArray(ent.additionalVisits) ? ent.additionalVisits : [];
@@ -1230,6 +1234,18 @@ export class AppointmentsService {
               String(r?.studyName || '').trim().length > 0 ||
               (Array.isArray(r?.attachments) && r.attachments.length > 0),
           ) ||
+          Boolean(
+            String(investigations?.need || '').trim() ||
+              String(investigations?.present || '').trim() ||
+              (Array.isArray(investigations?.needList) &&
+                investigations.needList.some((it: any) => String(it?.name || '').trim().length > 0)) ||
+              (Array.isArray(investigations?.presentList) &&
+                investigations.presentList.some(
+                  (it: any) =>
+                    String(it?.name || '').trim().length > 0 ||
+                    String(it?.revealed || '').trim().length > 0,
+                )),
+          ) ||
           sonarMedia.length > 0 ||
           rxItems.length > 0 ||
           datedEntries.length > 0 ||
@@ -1253,6 +1269,7 @@ export class AppointmentsService {
           ultrasound,
           radiologyOrders,
           radiologyResults,
+          investigations,
           sonarMedia,
           prescriptionItems: rxItems,
           datedEntries,

@@ -9,7 +9,15 @@ export interface RequestedLabShortcut {
   label: string;
   value: string;
   hintAr: string;
-  category: 'renal' | 'internal' | 'imaging';
+  category:
+    | 'renal'
+    | 'urine'
+    | 'hematology'
+    | 'metabolic'
+    | 'liver_coag'
+    | 'endocrine_immune'
+    | 'internal'
+    | 'imaging';
 }
 
 export interface RequestedLabPanel {
@@ -18,191 +26,324 @@ export interface RequestedLabPanel {
   labs: string[];
 }
 
+export const CLINICAL_LAB_GROUPS: Array<{
+  id: 'renal' | 'urine' | 'hematology' | 'metabolic' | 'liver_coag' | 'endocrine_immune';
+  labelEn: string;
+}> = [
+  { id: 'renal', labelEn: 'Renal Function & Electrolytes' },
+  { id: 'urine', labelEn: 'Urine Studies' },
+  { id: 'hematology', labelEn: 'Hematology & Iron Studies' },
+  { id: 'metabolic', labelEn: 'Diabetes & Lipid Profile' },
+  { id: 'liver_coag', labelEn: 'Liver Function & Coagulation' },
+  { id: 'endocrine_immune', labelEn: 'Endocrine, Bone & Immunology' },
+];
+
+/**
+ * Standard, medically verified clinical laboratory tests (English clinical nomenclature)
+ */
 export const QUICK_REQUESTED_LAB_SHORTCUTS: RequestedLabShortcut[] = [
+  // Renal Function & Electrolytes
   {
     id: 'kft',
-    label: 'Creatinine & Urea',
-    value: 'S. Creatinine & Urea (BUN)',
-    hintAr: 'وظائف كلى (كرياتينين وبولينا)',
+    label: 'KFT (Creat / Urea)',
+    value: 'Kidney Function Tests (Serum Creatinine, Blood Urea / BUN, eGFR)',
+    hintAr: 'Kidney Function Tests',
+    category: 'renal',
+  },
+  {
+    id: 'creatinine',
+    label: 'Serum Creatinine',
+    value: 'Serum Creatinine',
+    hintAr: 'Serum Creatinine',
     category: 'renal',
   },
   {
     id: 'electrolytes',
-    label: 'Electrolytes (Na, K, Ca, PO4)',
-    value: 'Serum Electrolytes (Na, K, Ca, PO4)',
-    hintAr: 'أملاح ومعادن الدم',
+    label: 'Electrolytes (Na+, K+)',
+    value: 'Serum Electrolytes (Na+, K+, Cl-)',
+    hintAr: 'Serum Electrolytes',
+    category: 'renal',
+  },
+  {
+    id: 'ca-po4',
+    label: 'Ca2+ & PO4',
+    value: 'Serum Calcium (Total & Ionized) & Phosphorus (PO4)',
+    hintAr: 'Calcium & Phosphorus',
+    category: 'renal',
+  },
+  {
+    id: 'magnesium',
+    label: 'Serum Mg2+',
+    value: 'Serum Magnesium (Mg2+)',
+    hintAr: 'Serum Magnesium',
     category: 'renal',
   },
   {
     id: 'uric-acid',
-    label: 'Uric Acid',
-    value: 'S. Uric Acid',
-    hintAr: 'حمض البوليك (النقرس)',
+    label: 'Serum Uric Acid',
+    value: 'Serum Uric Acid',
+    hintAr: 'Serum Uric Acid',
     category: 'renal',
   },
   {
+    id: 'abg',
+    label: 'ABG / Venous HCO3-',
+    value: 'ABG / Venous Bicarbonate (HCO3-)',
+    hintAr: 'Blood Gases & Bicarbonate',
+    category: 'renal',
+  },
+
+  // Urine Studies
+  {
     id: 'urine-analysis',
     label: 'Urine Analysis',
-    value: 'Urine Analysis',
-    hintAr: 'تحليل بول كامل',
-    category: 'renal',
+    value: 'Complete Urine Analysis',
+    hintAr: 'Complete Urine Analysis',
+    category: 'urine',
   },
   {
     id: 'urine-acr',
     label: 'Urine ACR',
-    value: 'Urine ACR (Albumin/Creatinine Ratio)',
-    hintAr: 'نسبة الزلال في البول',
-    category: 'renal',
+    value: 'Urine Albumin-to-Creatinine Ratio (uACR)',
+    hintAr: 'Urine ACR',
+    category: 'urine',
   },
   {
     id: 'urine-cs',
     label: 'Urine C/S',
     value: 'Urine Culture & Sensitivity (C/S)',
-    hintAr: 'مزرعة بول وحساسية',
-    category: 'renal',
+    hintAr: 'Urine Culture & Sensitivity',
+    category: 'urine',
   },
   {
     id: 'urine-24h',
     label: '24h Urinary Protein',
     value: '24-Hour Urinary Protein & Creatinine Clearance',
-    hintAr: 'زلال البول ٢٤ ساعة وتصفية الكرياتينين',
-    category: 'renal',
+    hintAr: '24-Hour Urinary Protein',
+    category: 'urine',
   },
+  {
+    id: 'urine-pcr',
+    label: 'Urine PCR',
+    value: 'Urine Protein-to-Creatinine Ratio (uPCR)',
+    hintAr: 'Urine PCR',
+    category: 'urine',
+  },
+
+  // Hematology & Iron Studies
   {
     id: 'cbc',
     label: 'CBC',
-    value: 'CBC',
-    hintAr: 'صورة دم كاملة',
-    category: 'internal',
+    value: 'Complete Blood Count (CBC)',
+    hintAr: 'Complete Blood Count',
+    category: 'hematology',
   },
   {
+    id: 'iron',
+    label: 'Iron Profile (Ferritin / TSAT)',
+    value: 'Iron Studies (Serum Ferritin, Serum Iron, TIBC, TSAT)',
+    hintAr: 'Iron Studies',
+    category: 'hematology',
+  },
+  {
+    id: 'retic',
+    label: 'Reticulocyte Count',
+    value: 'Reticulocyte Count',
+    hintAr: 'Reticulocyte Count',
+    category: 'hematology',
+  },
+  {
+    id: 'vit-b12-folate',
+    label: 'Vitamin B12 & Folate',
+    value: 'Serum Vitamin B12 & Folic Acid',
+    hintAr: 'Vitamin B12 & Folate',
+    category: 'hematology',
+  },
+
+  // Diabetes & Lipid Profile
+  {
     id: 'diabetes',
-    label: 'HbA1c + FBS & PPBS',
-    value: 'HbA1c, FBS & 2h PPBS',
-    hintAr: 'السكر التراكمي والصائم والفاطر',
-    category: 'internal',
+    label: 'HbA1c / FBS / 2h PPBS',
+    value: 'HbA1c, Fasting Blood Sugar (FBS) & 2h PPBS',
+    hintAr: 'Diabetes Profile',
+    category: 'metabolic',
   },
   {
     id: 'lipids',
     label: 'Lipid Profile',
-    value: 'Lipid Profile (Cholesterol, TG, HDL, LDL)',
-    hintAr: 'دهون الدم الكاملة',
-    category: 'internal',
+    value: 'Lipid Profile (Total Cholesterol, TG, HDL, LDL)',
+    hintAr: 'Lipid Profile',
+    category: 'metabolic',
   },
+
+  // Liver Function & Coagulation
   {
     id: 'lft',
-    label: 'LFTs + S. Albumin',
-    value: 'Liver Function Tests (ALT, AST, Bilirubin, S. Albumin)',
-    hintAr: 'وظائف كبد وألبيومين',
-    category: 'internal',
+    label: 'LFTs & Albumin',
+    value: 'Liver Function Tests (ALT, AST, ALP, Bilirubin, Serum Albumin)',
+    hintAr: 'Liver Function Tests',
+    category: 'liver_coag',
   },
   {
-    id: 'iron',
-    label: 'Ferritin + Iron + TSAT',
-    value: 'Iron Profile (Serum Ferritin, S. Iron, TIBC & TSAT)',
-    hintAr: 'مخزون الحديد والأنيميا',
-    category: 'renal',
-  },
-  {
-    id: 'ckd-mbd',
-    label: 'iPTH + Vit D',
-    value: 'iPTH & Vitamin D (25-OH)',
-    hintAr: 'هرمون الجاردرقية وفيتامين د',
-    category: 'renal',
-  },
-  {
-    id: 'abg',
-    label: 'ABG / HCO3',
-    value: 'ABG / Venous HCO3',
-    hintAr: 'غازات وحموضة الدم',
-    category: 'renal',
-  },
-  {
-    id: 'tsh',
-    label: 'TSH & Free T4',
-    value: 'TSH & Free T4',
-    hintAr: 'وظائف الغدة الدرقية',
-    category: 'internal',
-  },
-  {
-    id: 'autoimmune',
-    label: 'ANA, Anti-dsDNA, C3 & C4',
-    value: 'ANA, Anti-dsDNA, C3 & C4',
-    hintAr: 'تحاليل مناعية للكلى (الذئبة)',
-    category: 'renal',
+    id: 'coag',
+    label: 'Coagulation (PT / PTT / INR)',
+    value: 'Coagulation Profile (PT, PTT, INR)',
+    hintAr: 'Coagulation Profile',
+    category: 'liver_coag',
   },
   {
     id: 'viral',
-    label: 'HBsAg, HCV Ab, HIV',
-    value: 'Viral Markers (HBsAg, HCV Ab, HIV)',
-    hintAr: 'دلالات الفيروسات الكبدية',
-    category: 'internal',
+    label: 'Viral Serology (HBV / HCV / HIV)',
+    value: 'Viral Serology (HBsAg, Anti-HCV, HIV Ab)',
+    hintAr: 'Viral Serology',
+    category: 'liver_coag',
+  },
+
+  // Endocrine, Bone & Immunology
+  {
+    id: 'ckd-mbd',
+    label: 'iPTH & 25-OH Vit D',
+    value: 'Intact PTH (iPTH) & 25-OH Vitamin D',
+    hintAr: 'CKD-MBD Markers',
+    category: 'endocrine_immune',
+  },
+  {
+    id: 'tsh',
+    label: 'Thyroid (TSH / Free T4)',
+    value: 'Thyroid Profile (TSH, Free T4)',
+    hintAr: 'Thyroid Profile',
+    category: 'endocrine_immune',
   },
   {
     id: 'crp-esr',
     label: 'CRP & ESR',
-    value: 'CRP & ESR',
-    hintAr: 'دلالات الالتهاب وسرعة الترسيب',
-    category: 'internal',
+    value: 'Inflammatory Markers (CRP, ESR)',
+    hintAr: 'CRP & ESR',
+    category: 'endocrine_immune',
   },
   {
-    id: 'renal-us',
-    label: 'Renal & Pelvi-Abd US + PVR',
-    value: 'Pelvi-Abdominal & Renal Ultrasound + PVR',
-    hintAr: 'سونار بطن وحوض وكلى وبول متبقي',
-    category: 'imaging',
+    id: 'autoimmune',
+    label: 'ANA / Anti-dsDNA / C3 & C4',
+    value: 'Autoimmune Panel (ANA, Anti-dsDNA, Complement C3 & C4)',
+    hintAr: 'Autoimmune Panel',
+    category: 'endocrine_immune',
   },
   {
-    id: 'renal-doppler',
-    label: 'Renal Duplex Doppler',
-    value: 'Renal Artery Duplex Doppler Ultrasound',
-    hintAr: 'دوبلكس شرايين الكلى',
-    category: 'imaging',
+    id: 'anca',
+    label: 'p-ANCA / c-ANCA / Anti-GBM',
+    value: 'Vasculitis Panel (c-ANCA, p-ANCA, Anti-GBM)',
+    hintAr: 'Vasculitis Panel',
+    category: 'endocrine_immune',
   },
   {
-    id: 'ecg-echo',
-    label: 'ECG & Echo',
-    value: 'ECG & Echocardiography',
-    hintAr: 'رسم قلب وإيكو على القلب',
-    category: 'imaging',
+    id: 'spep',
+    label: 'SPEP & Free Light Chains',
+    value: 'Serum Protein Electrophoresis (SPEP) & Serum Free Light Chains',
+    hintAr: 'Myeloma Screening',
+    category: 'endocrine_immune',
   },
+  {
+    id: 'psa',
+    label: 'Total & Free PSA',
+    value: 'Prostate-Specific Antigen (Total & Free PSA)',
+    hintAr: 'PSA',
+    category: 'endocrine_immune',
+  },
+];
+
+export const TOP_QUICK_LAB_IDS: string[] = [
+  'cbc',
+  'kft',
+  'electrolytes',
+  'urine-analysis',
+  'urine-acr',
+  'diabetes',
 ];
 
 export const QUICK_REQUESTED_LAB_PANELS: RequestedLabPanel[] = [
   {
     id: 'panel-renal-routine',
-    label: 'باقة متابعة الكلى الأساسية',
+    label: 'Basic Renal Panel',
     labs: [
-      'CBC',
-      'S. Creatinine & Urea (BUN)',
-      'Serum Electrolytes (Na, K, Ca, PO4)',
-      'S. Uric Acid',
-      'Urine Analysis',
-      'Urine ACR (Albumin/Creatinine Ratio)',
+      'Complete Blood Count (CBC)',
+      'Kidney Function Tests (Serum Creatinine, Blood Urea / BUN, eGFR)',
+      'Serum Electrolytes (Na+, K+, Cl-)',
+      'Serum Uric Acid',
+      'Complete Urine Analysis',
+      'Urine Albumin-to-Creatinine Ratio (uACR)',
     ],
   },
   {
     id: 'panel-dm-htn',
-    label: 'باقة السكري والضغط',
+    label: 'DM & HTN Panel',
     labs: [
-      'HbA1c, FBS & 2h PPBS',
-      'S. Creatinine & Urea (BUN)',
-      'Urine ACR (Albumin/Creatinine Ratio)',
-      'Lipid Profile (Cholesterol, TG, HDL, LDL)',
+      'HbA1c, Fasting Blood Sugar (FBS) & 2h PPBS',
+      'Kidney Function Tests (Serum Creatinine, Blood Urea / BUN, eGFR)',
+      'Urine Albumin-to-Creatinine Ratio (uACR)',
+      'Lipid Profile (Total Cholesterol, TG, HDL, LDL)',
     ],
   },
   {
     id: 'panel-ckd-anemia-bone',
-    label: 'باقة أنيميا وعظام الكلى (CKD-MBD)',
+    label: 'CKD-MBD & Anemia Panel',
     labs: [
-      'CBC',
-      'Iron Profile (Serum Ferritin, S. Iron, TIBC & TSAT)',
-      'Serum Electrolytes (Na, K, Ca, PO4)',
-      'iPTH & Vitamin D (25-OH)',
-      'ABG / Venous HCO3',
+      'Complete Blood Count (CBC)',
+      'Iron Studies (Serum Ferritin, Serum Iron, TIBC, TSAT)',
+      'Serum Calcium (Total & Ionized) & Phosphorus (PO4)',
+      'Intact PTH (iPTH) & 25-OH Vitamin D',
+      'ABG / Venous Bicarbonate (HCO3-)',
     ],
   },
 ];
+
+const CUSTOM_LAB_TESTS_KEY = 'clinic_custom_lab_tests_v1';
+const BUILTIN_LAB_TEST_VALUES = QUICK_REQUESTED_LAB_SHORTCUTS.map((s) => s.value);
+
+export function loadCustomLabTests(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_LAB_TESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((x) => String(x || '').trim().replace(/\s+/g, ' '))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomLabTest(rawName: string): string[] {
+  const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return loadCustomLabTests();
+  const key = normalizeLabName(clean);
+  if (BUILTIN_LAB_TEST_VALUES.some((v) => normalizeLabName(v) === key)) {
+    return loadCustomLabTests();
+  }
+  const existing = loadCustomLabTests();
+  if (existing.some((v) => normalizeLabName(v) === key)) {
+    return existing;
+  }
+  const next = [clean, ...existing];
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_LAB_TESTS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+  return next;
+}
+
+export function removeCustomLabTest(rawName: string): string[] {
+  const key = normalizeLabName(rawName);
+  const next = loadCustomLabTests().filter((v) => normalizeLabName(v) !== key);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_LAB_TESTS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+  return next;
+}
 
 export const RX_FRONT_PAGE_LIMIT = 8;
 export const RX_BACK_PAGE_LIMIT = 12;
@@ -269,6 +410,7 @@ export function getNonEmptyRequestedLabs(
 
   return source
     .map((item, idx) => ({
+      ...item,
       id: item?.id || `need_${idx + 1}`,
       name: String(item?.name || '').trim(),
       revealed: item?.revealed || '',
@@ -285,6 +427,7 @@ export function syncInvestigationsNeedList(
   nextList: InvestigationItem[]
 ): EntInvestigations {
   const normalizedList = nextList.map((item, idx) => ({
+    ...item,
     id: item.id || `n_${idx + 1}_${Date.now()}`,
     name: item.name || '',
     revealed: item.revealed || '',
