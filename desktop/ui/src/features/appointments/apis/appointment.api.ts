@@ -37,6 +37,7 @@ export interface TodayQueueItem {
   isExempt: boolean;
   bpSystolic?: string;
   bpDiastolic?: string;
+  rbs?: string;
 }
 
 export async function getTodayWaitingAppointmentsApi(

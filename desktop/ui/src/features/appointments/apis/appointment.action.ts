@@ -280,6 +280,7 @@ export async function updateAppointmentAction(
     notes?: string;
     bpSystolic?: string;
     bpDiastolic?: string;
+    rbs?: string;
     isExempt?: boolean;
     exemptionReason?: string;
   }

@@ -159,6 +159,7 @@ export function EntExaminationForm({
     const rawVitals = rawIm.vitals || {};
     const apptSys = String(appointment?.bpSystolic || '').trim();
     const apptDia = String(appointment?.bpDiastolic || '').trim();
+    const apptRbs = String(appointment?.rbs || '').trim();
     const mergedIm = {
       ...defaultIm,
       ...rawIm,
@@ -167,6 +168,7 @@ export function EntExaminationForm({
         ...rawVitals,
         bpSystolic: String(rawVitals.bpSystolic || '').trim() || apptSys,
         bpDiastolic: String(rawVitals.bpDiastolic || '').trim() || apptDia,
+        rbs: String(rawVitals.rbs || '').trim() || apptRbs,
       },
     };
 
@@ -483,29 +485,35 @@ export function EntExaminationForm({
     bpSystolic: String(appointment?.bpSystolic || '').trim(),
     bpDiastolic: String(appointment?.bpDiastolic || '').trim(),
   });
-  const lastReceptionBpRef = useRef<{ bpSystolic: string; bpDiastolic: string }>({
+  const lastReceptionBpRef = useRef<{ bpSystolic: string; bpDiastolic: string; rbs: string }>({
     bpSystolic: String(appointment?.bpSystolic || '').trim(),
     bpDiastolic: String(appointment?.bpDiastolic || '').trim(),
+    rbs: String(appointment?.rbs || '').trim(),
   });
 
-  // مزامنة ضغط الاستقبال في حال تغيره من الخادم أو عبر Socket.IO أثناء فتح شاشة الكشف
+  // مزامنة ضغط وسكر الاستقبال في حال تغيرهما من الخادم أو عبر Socket.IO أثناء فتح شاشة الكشف
   useEffect(() => {
     const incomingSys = String(appointment?.bpSystolic || '').trim();
     const incomingDia = String(appointment?.bpDiastolic || '').trim();
-    if (!incomingSys && !incomingDia) return;
+    const incomingRbs = String(appointment?.rbs || '').trim();
+    if (!incomingSys && !incomingDia && !incomingRbs) return;
     setReceptionBp({ bpSystolic: incomingSys, bpDiastolic: incomingDia });
     setExamData((prev) => {
       const im = prev.internalMed || createDefaultInternalMedExam();
       const v = im.vitals || {};
       const nextSys = !String(v.bpSystolic || '').trim() && incomingSys ? incomingSys : v.bpSystolic;
       const nextDia = !String(v.bpDiastolic || '').trim() && incomingDia ? incomingDia : v.bpDiastolic;
-      if (nextSys === v.bpSystolic && nextDia === v.bpDiastolic) return prev;
+      const nextRbs = !String(v.rbs || '').trim() && incomingRbs ? incomingRbs : v.rbs;
+      if (nextSys === v.bpSystolic && nextDia === v.bpDiastolic && nextRbs === v.rbs) return prev;
       return {
         ...prev,
-        internalMed: { ...im, vitals: { ...v, bpSystolic: nextSys, bpDiastolic: nextDia } },
+        internalMed: {
+          ...im,
+          vitals: { ...v, bpSystolic: nextSys, bpDiastolic: nextDia, rbs: nextRbs },
+        },
       };
     });
-  }, [appointment?.bpSystolic, appointment?.bpDiastolic]);
+  }, [appointment?.bpSystolic, appointment?.bpDiastolic, appointment?.rbs]);
 
   useEffect(() => {
     const apptId = appointment?.id || appointment?._id;
@@ -513,23 +521,50 @@ export function EntExaminationForm({
     const onApptUpdated = (e: Event) => {
       const detail = (e as CustomEvent<any>)?.detail;
       if (!detail || detail.appointmentId !== apptId) return;
-      if (detail.bpSystolic === undefined && detail.bpDiastolic === undefined) return;
-      const nextSys = String(detail.bpSystolic || '').trim();
-      const nextDia = String(detail.bpDiastolic || '').trim();
+      if (
+        detail.bpSystolic === undefined &&
+        detail.bpDiastolic === undefined &&
+        detail.rbs === undefined
+      ) {
+        return;
+      }
+      const nextSys =
+        detail.bpSystolic !== undefined
+          ? String(detail.bpSystolic || '').trim()
+          : lastReceptionBpRef.current.bpSystolic;
+      const nextDia =
+        detail.bpDiastolic !== undefined
+          ? String(detail.bpDiastolic || '').trim()
+          : lastReceptionBpRef.current.bpDiastolic;
+      const nextRbs =
+        detail.rbs !== undefined
+          ? String(detail.rbs || '').trim()
+          : lastReceptionBpRef.current.rbs;
       const prevRec = lastReceptionBpRef.current;
-      lastReceptionBpRef.current = { bpSystolic: nextSys, bpDiastolic: nextDia };
+      lastReceptionBpRef.current = { bpSystolic: nextSys, bpDiastolic: nextDia, rbs: nextRbs };
       setReceptionBp({ bpSystolic: nextSys, bpDiastolic: nextDia });
       setExamData((prev) => {
         const im = prev.internalMed || createDefaultInternalMedExam();
         const v = im.vitals || {};
         const curSys = String(v.bpSystolic || '').trim();
         const curDia = String(v.bpDiastolic || '').trim();
+        const curRbs = String(v.rbs || '').trim();
         const updatedSys = !curSys || curSys === prevRec.bpSystolic ? nextSys : v.bpSystolic;
         const updatedDia = !curDia || curDia === prevRec.bpDiastolic ? nextDia : v.bpDiastolic;
-        if (updatedSys === v.bpSystolic && updatedDia === v.bpDiastolic) return prev;
+        const updatedRbs = !curRbs || curRbs === prevRec.rbs ? nextRbs : v.rbs;
+        if (
+          updatedSys === v.bpSystolic &&
+          updatedDia === v.bpDiastolic &&
+          updatedRbs === v.rbs
+        ) {
+          return prev;
+        }
         return {
           ...prev,
-          internalMed: { ...im, vitals: { ...v, bpSystolic: updatedSys, bpDiastolic: updatedDia } },
+          internalMed: {
+            ...im,
+            vitals: { ...v, bpSystolic: updatedSys, bpDiastolic: updatedDia, rbs: updatedRbs },
+          },
         };
       });
     };
@@ -688,7 +723,11 @@ export function EntExaminationForm({
           bpDiastolic: diaVal,
         });
         if (res.status) {
-          lastReceptionBpRef.current = { bpSystolic: sysVal, bpDiastolic: diaVal };
+          lastReceptionBpRef.current = {
+            ...lastReceptionBpRef.current,
+            bpSystolic: sysVal,
+            bpDiastolic: diaVal,
+          };
           setReceptionBp({ bpSystolic: sysVal, bpDiastolic: diaVal });
           lastSavedExamJsonRef.current = JSON.stringify(examData);
           if (typeof window !== 'undefined') {

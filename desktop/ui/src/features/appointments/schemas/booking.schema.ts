@@ -65,6 +65,14 @@ export const bookingSchema = (t?: any) =>
           (val) => !val || (/^\d{2,3}$/.test(val) && Number(val) >= 20 && Number(val) <= 200),
           t?.('bpDiastolicInvalid') || 'أدخل قيمة صحيحة للضغط الانبساطي (20 - 200)'
         ),
+      rbs: z
+        .string()
+        .trim()
+        .optional()
+        .refine(
+          (val) => !val || (/^\d{2,3}$/.test(val) && Number(val) >= 20 && Number(val) <= 800),
+          'أدخل قيمة صحيحة للسكر العشوائي (20 - 800 mg/dL)'
+        ),
     })
     .refine(
       (data) => {

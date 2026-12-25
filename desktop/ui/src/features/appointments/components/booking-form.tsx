@@ -61,6 +61,7 @@ export function BookingForm() {
       notes: '',
       bpSystolic: '',
       bpDiastolic: '',
+      rbs: '',
     },
     mode: 'onChange',
   });
@@ -220,6 +221,7 @@ export function BookingForm() {
         notes: combinedNotes,
         bpSystolic: data.bpSystolic?.trim() || undefined,
         bpDiastolic: data.bpDiastolic?.trim() || undefined,
+        rbs: data.rbs?.trim() || undefined,
       };
 
       console.log('🚀 إرسال الـ Payload للخادم:', payload);

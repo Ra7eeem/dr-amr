@@ -46,6 +46,7 @@ export function BookingSummaryPanel({ isSubmitting = false, onCancel }: BookingS
   const exemptionReason = useWatch({ control, name: 'exemptionReason' });
   const bpSystolic = useWatch({ control, name: 'bpSystolic' }) || '';
   const bpDiastolic = useWatch({ control, name: 'bpDiastolic' }) || '';
+  const rbs = useWatch({ control, name: 'rbs' }) || '';
   const bpStatus = calculateBpStatus(bpSystolic, bpDiastolic);
 
   // جلب بيانات الأطباء من الكاش
@@ -165,6 +166,15 @@ export function BookingSummaryPanel({ isSubmitting = false, onCancel }: BookingS
                       {isAr ? bpStatus.labelAr : bpStatus.labelEn}
                     </span>
                   )}
+                </span>
+              </div>
+            )}
+
+            {rbs && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] font-bold flex items-center justify-between gap-2 animate-in fade-in-50">
+                <span>{tr('السكر العشوائي (RBS):', 'Blood Sugar (RBS):')}</span>
+                <span dir="ltr" className="font-mono font-black">
+                  {rbs} mg/dL
                 </span>
               </div>
             )}

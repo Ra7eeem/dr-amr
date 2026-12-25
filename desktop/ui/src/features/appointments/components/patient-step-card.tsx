@@ -576,12 +576,15 @@ export function PatientStepCard() {
             </div>
             <div>
               <span className="text-xs sm:text-sm font-black text-rose-950 block">
-                {tr('قياس ضغط الدم بالاستقبال (اختياري)', 'Reception Blood Pressure (Optional)')}
+                {tr(
+                  'قياس الضغط والسكر بالاستقبال (اختياري)',
+                  'Reception Blood Pressure & Blood Sugar (Optional)'
+                )}
               </span>
               <span className="text-[11px] text-rose-800/80 font-medium">
                 {tr(
-                  'عند تأكيد الحجز يُرحَّل الضغط تلقائياً ويظهر في صفحة الكشف لدى الدكتور عمرو',
-                  "Upon booking confirmation, BP automatically populates in Dr. Amr's examination page"
+                  'عند تأكيد الحجز يُرحَّل الضغط والسكر تلقائياً ويظهران في صفحة الكشف لدى الدكتور عمرو',
+                  "Upon booking confirmation, BP & RBS automatically populate in Dr. Amr's examination page"
                 )}
               </span>
             </div>
@@ -594,7 +597,7 @@ export function PatientStepCard() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" dir="ltr">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" dir="ltr">
           <Controller
             name="bpSystolic"
             control={control}
@@ -649,12 +652,37 @@ export function PatientStepCard() {
               </label>
             )}
           />
+
+          <Controller
+            name="rbs"
+            control={control}
+            render={({ field }) => (
+              <label className="flex flex-col gap-1 bg-white rounded-xl border border-amber-200/90 px-3.5 py-2 focus-within:border-amber-500 transition-colors">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-slate-700" dir={isAr ? 'rtl' : 'ltr'}>
+                    {tr('السكر العشوائي (RBS)', 'Blood Sugar (RBS)')}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">mg/dL</span>
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={field.value || ''}
+                  onChange={(e) => field.onChange(normalizeBpDigits(e.target.value))}
+                  placeholder="110"
+                  className="w-full bg-transparent text-sm font-mono font-black text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                />
+              </label>
+            )}
+          />
         </div>
 
-        {(errors.bpSystolic || errors.bpDiastolic) && (
+        {(errors.bpSystolic || errors.bpDiastolic || errors.rbs) && (
           <p className="text-xs text-rose-600 font-bold flex items-center gap-1">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{errors.bpSystolic?.message || errors.bpDiastolic?.message}</span>
+            <span>
+              {errors.bpSystolic?.message || errors.bpDiastolic?.message || errors.rbs?.message}
+            </span>
           </p>
         )}
       </div>
