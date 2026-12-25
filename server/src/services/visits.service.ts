@@ -609,6 +609,16 @@ export class VisitsService {
       { 'entExamination.internalMed.labs.urinePus': vTokenRegex },
       { 'entExamination.internalMed.labs.acr': vTokenRegex },
       { 'entExamination.internalMed.labs.protein24h': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCulture.result': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCulture.organism': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCulture.colonyCount': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCulture.notes': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCulture.sensitivities.antibiotic': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCultures.result': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCultures.organism': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCultures.colonyCount': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCultures.notes': vTokenRegex },
+      { 'entExamination.internalMed.labs.urineCultures.sensitivities.antibiotic': vTokenRegex },
       { 'entExamination.internalMed.ultrasound.rtKidney.sizeCm': vTokenRegex },
       { 'entExamination.internalMed.ultrasound.rtKidney.echogenicity': vTokenRegex },
       { 'entExamination.internalMed.ultrasound.rtKidney.hydronephrosis': vTokenRegex },
@@ -625,6 +635,10 @@ export class VisitsService {
       { 'entExamination.internalMed.ultrasound.prostate': vTokenRegex },
       { 'entExamination.internalMed.ultrasound.ascites': vTokenRegex },
       { 'entExamination.internalMed.ultrasound.summary': vTokenRegex },
+      { 'entExamination.internalMed.radiologyOrders.studyName': vTokenRegex },
+      { 'entExamination.internalMed.radiologyOrders.notes': vTokenRegex },
+      { 'entExamination.internalMed.radiologyResults.studyName': vTokenRegex },
+      { 'entExamination.internalMed.radiologyResults.summary': vTokenRegex },
       { 'entExamination.sonarMedia.label': vTokenRegex },
       { 'entExamination.sonarMedia.notes': vTokenRegex },
       { 'entExamination.sonarMedia.fileName': vTokenRegex },
@@ -825,6 +839,8 @@ export class VisitsService {
         collectSectionStrings(ent.internalMed.systemic, 'الفحص الإكلينيكي (Systemic Exam)', 'HISTORY');
         collectSectionStrings(ent.internalMed.labs, 'تحاليل الكلى والباطنة (Labs)', 'INVESTIGATIONS');
         collectSectionStrings(ent.internalMed.ultrasound, 'تقرير السونار (Ultrasound)', 'INVESTIGATIONS');
+        collectSectionStrings(ent.internalMed.radiologyOrders, 'Radiology Orders', 'INVESTIGATIONS');
+        collectSectionStrings(ent.internalMed.radiologyResults, 'Radiology Results', 'INVESTIGATIONS');
       }
 
       if (Array.isArray(ent.sonarMedia)) {

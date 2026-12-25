@@ -33,6 +33,8 @@ import {
   KidneyUltrasoundSide,
   NephrologyLabsData,
   PreviousVisitSummary,
+  RadiologyOrderItem,
+  RadiologyResultItem,
   RenalRiskHistory,
   SonarMediaAttachment,
   SystemicExamData,
@@ -61,6 +63,20 @@ import {
 } from '../utils/requested-labs';
 import { SonarLiveHub } from './sonar-live-hub';
 import { BodyExaminationDiagram } from './body-examination-diagram';
+import { UrineCultureCard, type UrineCultureHistoryRow } from './urine-culture-card';
+import {
+  formatUrineCultureSummary,
+  hasNonEmptyUrineCulture,
+} from '../utils/urine-culture-catalog';
+import {
+  RadiologyOrdersCard,
+  type PendingRadiologyOrderRow,
+  type RadiologyHistoryRow,
+} from './radiology-orders-card';
+import {
+  hasNonEmptyRadiologyOrder,
+  hasNonEmptyRadiologyResult,
+} from '../utils/radiology-catalog';
 import { SonarWatchFile, SonarWatchState } from '../hooks/use-sonar-watcher';
 
 interface EntPaperSheetProps {
@@ -113,8 +129,17 @@ function hasNonEmptyVitals(vitals?: InternalMedVitals): boolean {
 
 function hasNonEmptyLabs(labs?: NephrologyLabsData): boolean {
   if (!labs) return false;
+  if (hasNonEmptyUrineCulture(labs.urineCulture)) return true;
+  if (Array.isArray(labs.urineCultures) && labs.urineCultures.some(hasNonEmptyUrineCulture)) {
+    return true;
+  }
   return Object.entries(labs).some(
-    ([k, v]) => k !== 'labDate' && String(v || '').trim().length > 0
+    ([k, v]) =>
+      k !== 'labDate' &&
+      k !== 'urineCulture' &&
+      k !== 'urineCultures' &&
+      typeof v !== 'object' &&
+      String(v || '').trim().length > 0
   );
 }
 
@@ -149,6 +174,12 @@ function hasAnyClinicalTextOrNumbers(
     String(im.ultrasound?.summary || '').trim() ||
     String(im.ultrasound?.rtKidney?.summary || '').trim() ||
     String(im.ultrasound?.ltKidney?.summary || '').trim()
+  ) {
+    return true;
+  }
+  if (
+    (Array.isArray(im.radiologyOrders) && im.radiologyOrders.some(hasNonEmptyRadiologyOrder)) ||
+    (Array.isArray(im.radiologyResults) && im.radiologyResults.some(hasNonEmptyRadiologyResult))
   ) {
     return true;
   }
@@ -194,6 +225,17 @@ function extractExtraLabList(labs?: NephrologyLabsData): Array<{ label: string; 
   for (const [k, label] of mapping) {
     const val = String(labs[k] || '').trim();
     if (val) out.push({ label, value: val });
+  }
+  if (hasNonEmptyUrineCulture(labs.urineCulture)) {
+    const ucSummary = formatUrineCultureSummary(labs.urineCulture);
+    if (ucSummary) out.push({ label: 'Urine C/S', value: ucSummary });
+  }
+  if (Array.isArray(labs.urineCultures)) {
+    for (const archivedUc of labs.urineCultures) {
+      if (!hasNonEmptyUrineCulture(archivedUc)) continue;
+      const ucSummary = formatUrineCultureSummary(archivedUc);
+      if (ucSummary) out.push({ label: 'Urine C/S', value: ucSummary });
+    }
   }
   return out;
 }
@@ -378,6 +420,8 @@ interface UnifiedHistoryCard {
   labs?: NephrologyLabsData;
   systemic?: SystemicExamData;
   ultrasound?: UltrasoundReportData;
+  radiologyOrders?: RadiologyOrderItem[];
+  radiologyResults?: RadiologyResultItem[];
   sonarMedia?: SonarMediaAttachment[];
   diagnosis?: string;
   treatmentNotes?: string;
@@ -428,6 +472,8 @@ export function EntPaperSheet({
         rtKidney: { ...(cur.ultrasound?.rtKidney || {}) },
         ltKidney: { ...(cur.ultrasound?.ltKidney || {}) },
       },
+      radiologyOrders: Array.isArray(cur.radiologyOrders) ? cur.radiologyOrders : [],
+      radiologyResults: Array.isArray(cur.radiologyResults) ? cur.radiologyResults : [],
       dietAndAdvice: Array.isArray(cur.dietAndAdvice) ? cur.dietAndAdvice : [],
     };
   }, [examData.internalMed]);
@@ -666,6 +712,207 @@ export function EntPaperSheet({
     );
   }, [datedEntries, previousVisits]);
 
+  // سجل مزارع البول السابقة (المحفوظة في نفس الزيارة + الزيارات السابقة)
+  const urineCultureHistoryRows: UrineCultureHistoryRow[] = useMemo(() => {
+    const rows: UrineCultureHistoryRow[] = [];
+
+    const currentArchived = Array.isArray(internalMed.labs.urineCultures)
+      ? internalMed.labs.urineCultures
+      : [];
+    currentArchived.forEach((uc, idx) => {
+      if (!hasNonEmptyUrineCulture(uc)) return;
+      const archivedId = uc.id || `cur_uc_${idx}`;
+      rows.push({
+        id: `cur_archived_${archivedId}`,
+        date: uc.testDate || activeEntryDate || '',
+        badgeText: 'Saved',
+        culture: uc,
+        isDeletable: true,
+        archivedId,
+      });
+    });
+
+    for (const entry of datedEntries) {
+      if (hasNonEmptyUrineCulture(entry.labs?.urineCulture)) {
+        rows.push({
+          id: `de_uc_${entry.id}`,
+          date: entry.labs!.urineCulture!.testDate || entry.recordedDate || '',
+          badgeText: 'Saved Lab',
+          culture: entry.labs!.urineCulture!,
+          isDeletable: false,
+        });
+      }
+      if (Array.isArray(entry.labs?.urineCultures)) {
+        entry.labs!.urineCultures.forEach((uc, idx) => {
+          if (!hasNonEmptyUrineCulture(uc)) return;
+          rows.push({
+            id: `de_ucs_${entry.id}_${uc.id || idx}`,
+            date: uc.testDate || entry.recordedDate || '',
+            badgeText: 'Saved Lab',
+            culture: uc,
+            isDeletable: false,
+          });
+        });
+      }
+    }
+
+    for (const pv of previousVisits) {
+      const pvDate = pv.activeEntryDate || pv.clinicDate || '';
+      if (hasNonEmptyUrineCulture(pv.labs?.urineCulture)) {
+        rows.push({
+          id: `pv_uc_${pv.id}`,
+          date: pv.labs!.urineCulture!.testDate || pvDate,
+          badgeText: `Visit #${pv.visitNumber}`,
+          culture: pv.labs!.urineCulture!,
+          isDeletable: false,
+        });
+      }
+      if (Array.isArray(pv.labs?.urineCultures)) {
+        pv.labs!.urineCultures.forEach((uc, idx) => {
+          if (!hasNonEmptyUrineCulture(uc)) return;
+          rows.push({
+            id: `pv_ucs_${pv.id}_${uc.id || idx}`,
+            date: uc.testDate || pvDate,
+            badgeText: `Visit #${pv.visitNumber}`,
+            culture: uc,
+            isDeletable: false,
+          });
+        });
+      }
+      if (Array.isArray(pv.datedEntries)) {
+        for (const sub of pv.datedEntries) {
+          if (hasNonEmptyUrineCulture(sub.labs?.urineCulture)) {
+            rows.push({
+              id: `pv_sub_uc_${pv.id}_${sub.id}`,
+              date: sub.labs!.urineCulture!.testDate || sub.recordedDate || pvDate,
+              badgeText: `Visit #${pv.visitNumber}`,
+              culture: sub.labs!.urineCulture!,
+              isDeletable: false,
+            });
+          }
+          if (Array.isArray(sub.labs?.urineCultures)) {
+            sub.labs!.urineCultures.forEach((uc, idx) => {
+              if (!hasNonEmptyUrineCulture(uc)) return;
+              rows.push({
+                id: `pv_sub_ucs_${pv.id}_${sub.id}_${uc.id || idx}`,
+                date: uc.testDate || sub.recordedDate || pvDate,
+                badgeText: `Visit #${pv.visitNumber}`,
+                culture: uc,
+                isDeletable: false,
+              });
+            });
+          }
+        }
+      }
+    }
+
+    return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [internalMed.labs.urineCultures, activeEntryDate, datedEntries, previousVisits]);
+
+  // الأشعة المطلوبة في الزيارات السابقة (أو الإضافات المؤرخة) ولم يُسجّل لها نتيجة بعد (تظهر تلقائياً لإدخال ملخصها الآن)
+  const pendingPreviousRadiologyOrders: PendingRadiologyOrderRow[] = useMemo(() => {
+    const answeredInPriorEntries = new Set<string>();
+    const collectAnswered = (resList?: RadiologyResultItem[]) => {
+      if (!Array.isArray(resList)) return;
+      for (const r of resList) {
+        if (r?.orderId && hasNonEmptyRadiologyResult(r)) {
+          answeredInPriorEntries.add(r.orderId);
+        }
+      }
+    };
+
+    for (const entry of datedEntries) {
+      collectAnswered(entry.radiologyResults);
+    }
+    for (const pv of previousVisits) {
+      collectAnswered(pv.radiologyResults);
+      if (Array.isArray(pv.datedEntries)) {
+        for (const sub of pv.datedEntries) collectAnswered(sub.radiologyResults);
+      }
+    }
+
+    const pending: PendingRadiologyOrderRow[] = [];
+    const seenOrderIds = new Set<string>();
+    const addOrders = (
+      ordList: RadiologyOrderItem[] | undefined,
+      visitNumber: number,
+      visitDate: string
+    ) => {
+      if (!Array.isArray(ordList)) return;
+      for (const ord of ordList) {
+        if (!hasNonEmptyRadiologyOrder(ord)) continue;
+        if (!ord.id || seenOrderIds.has(ord.id) || answeredInPriorEntries.has(ord.id)) continue;
+        seenOrderIds.add(ord.id);
+        pending.push({ order: ord, visitNumber, visitDate });
+      }
+    };
+
+    for (const entry of datedEntries) {
+      addOrders(entry.radiologyOrders, currentVisitNum, entry.recordedDate || '');
+    }
+    for (const pv of previousVisits) {
+      const pvDate = pv.activeEntryDate || pv.clinicDate || '';
+      addOrders(pv.radiologyOrders, pv.visitNumber, pvDate);
+      if (Array.isArray(pv.datedEntries)) {
+        for (const sub of pv.datedEntries) {
+          addOrders(sub.radiologyOrders, pv.visitNumber, sub.recordedDate || pvDate);
+        }
+      }
+    }
+
+    return pending.sort((a, b) =>
+      (b.order.requestedDate || b.visitDate || '').localeCompare(
+        a.order.requestedDate || a.visitDate || ''
+      )
+    );
+  }, [datedEntries, previousVisits, currentVisitNum]);
+
+  // سجل نتائج الأشعة السابقة عبر الزيارات والإضافات المؤرخة
+  const radiologyHistoryRows: RadiologyHistoryRow[] = useMemo(() => {
+    const rows: RadiologyHistoryRow[] = [];
+    for (const entry of datedEntries) {
+      if (!Array.isArray(entry.radiologyResults)) continue;
+      entry.radiologyResults.forEach((r, idx) => {
+        if (!hasNonEmptyRadiologyResult(r)) return;
+        rows.push({
+          id: `de_rad_${entry.id}_${r.id || idx}`,
+          date: r.resultDate || entry.recordedDate || '',
+          badgeText: 'Saved Entry',
+          result: r,
+        });
+      });
+    }
+    for (const pv of previousVisits) {
+      const pvDate = pv.activeEntryDate || pv.clinicDate || '';
+      if (Array.isArray(pv.radiologyResults)) {
+        pv.radiologyResults.forEach((r, idx) => {
+          if (!hasNonEmptyRadiologyResult(r)) return;
+          rows.push({
+            id: `pv_rad_${pv.id}_${r.id || idx}`,
+            date: r.resultDate || pvDate,
+            badgeText: `Visit #${pv.visitNumber}`,
+            result: r,
+          });
+        });
+      }
+      if (Array.isArray(pv.datedEntries)) {
+        for (const sub of pv.datedEntries) {
+          if (!Array.isArray(sub.radiologyResults)) continue;
+          sub.radiologyResults.forEach((r, idx) => {
+            if (!hasNonEmptyRadiologyResult(r)) return;
+            rows.push({
+              id: `pv_sub_rad_${pv.id}_${sub.id}_${r.id || idx}`,
+              date: r.resultDate || sub.recordedDate || pvDate,
+              badgeText: `Visit #${pv.visitNumber}`,
+              result: r,
+            });
+          });
+        }
+      }
+    }
+    return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [datedEntries, previousVisits]);
+
   const latestPriorVitals = vitalsHistoryRows[0]?.vitals;
   const latestPriorLabs = labsHistoryRows[0]?.labs;
 
@@ -742,6 +989,8 @@ export function EntPaperSheet({
         labs: pv.labs,
         systemic: pv.systemic,
         ultrasound: pv.ultrasound,
+        radiologyOrders: pv.radiologyOrders,
+        radiologyResults: pv.radiologyResults,
         sonarMedia: pv.sonarMedia,
         diagnosis: pv.diagnosis,
         treatmentNotes: pv.treatmentNotes,
@@ -1068,6 +1317,142 @@ export function EntPaperSheet({
     setTimeout(() => creatinineInputRef.current?.focus(), 80);
   };
 
+  // زر داخل B. Microbiology: "+ Add New Culture" (يحفظ المزرعة الحالية في السجل ويفتح مزرعة جديدة)
+  const handleAddNewUrineCulture = () => {
+    const today = getClinicTodayDate();
+    const curUc = internalMed.labs.urineCulture;
+    const hadCulture = hasNonEmptyUrineCulture(curUc);
+
+    onChange((prev) => {
+      const baseIm = prev.internalMed
+        ? {
+            ...createDefaultInternalMedExam(),
+            ...prev.internalMed,
+            labs: { ...(prev.internalMed.labs || {}) },
+          }
+        : createDefaultInternalMedExam();
+
+      const existingArchived = Array.isArray(baseIm.labs.urineCultures)
+        ? baseIm.labs.urineCultures
+        : [];
+      const archivedItem =
+        hadCulture && curUc
+          ? {
+              ...curUc,
+              id: curUc.id || `uc_${Date.now()}`,
+              testDate: curUc.testDate || activeEntryDate || today,
+            }
+          : null;
+
+      return {
+        ...prev,
+        internalMed: {
+          ...baseIm,
+          labs: {
+            ...baseIm.labs,
+            urineCultures: archivedItem
+              ? [archivedItem, ...existingArchived]
+              : existingArchived,
+            urineCulture: {
+              id: `uc_${Date.now()}_new`,
+              testDate: today,
+              result: '',
+            },
+          },
+        },
+      };
+    });
+
+    if (hadCulture) {
+      toast.success('Previous Urine Culture saved to history — ready for new culture ✓');
+    } else {
+      toast.info(`Ready to enter new Urine Culture (${today})`);
+    }
+    onRequestQuickSave?.();
+  };
+
+  const handleEditArchivedUrineCulture = (archivedId: string) => {
+    const today = getClinicTodayDate();
+    onChange((prev) => {
+      const baseIm = prev.internalMed
+        ? {
+            ...createDefaultInternalMedExam(),
+            ...prev.internalMed,
+            labs: { ...(prev.internalMed.labs || {}) },
+          }
+        : createDefaultInternalMedExam();
+
+      const existingArchived = Array.isArray(baseIm.labs.urineCultures)
+        ? baseIm.labs.urineCultures
+        : [];
+      const targetIdx = existingArchived.findIndex(
+        (uc, idx) => (uc.id || `cur_uc_${idx}`) === archivedId
+      );
+      if (targetIdx < 0) return prev;
+
+      const targetCulture = existingArchived[targetIdx];
+      const remainingArchived = existingArchived.filter((_, idx) => idx !== targetIdx);
+      const currentUc = baseIm.labs.urineCulture;
+      const shouldPreserveCurrent = hasNonEmptyUrineCulture(currentUc);
+
+      const nextArchived =
+        shouldPreserveCurrent && currentUc
+          ? [
+              {
+                ...currentUc,
+                id: currentUc.id || `uc_${Date.now()}`,
+                testDate: currentUc.testDate || activeEntryDate || today,
+              },
+              ...remainingArchived,
+            ]
+          : remainingArchived;
+
+      return {
+        ...prev,
+        internalMed: {
+          ...baseIm,
+          labs: {
+            ...baseIm.labs,
+            urineCultures: nextArchived,
+            urineCulture: { ...targetCulture },
+          },
+        },
+      };
+    });
+    toast.info('Loaded saved Urine Culture for editing');
+  };
+
+  const handleDeleteArchivedUrineCulture = (archivedId: string) => {
+    onChange((prev) => {
+      const baseIm = prev.internalMed
+        ? {
+            ...createDefaultInternalMedExam(),
+            ...prev.internalMed,
+            labs: { ...(prev.internalMed.labs || {}) },
+          }
+        : createDefaultInternalMedExam();
+
+      const existingArchived = Array.isArray(baseIm.labs.urineCultures)
+        ? baseIm.labs.urineCultures
+        : [];
+      const nextArchived = existingArchived.filter(
+        (uc, idx) => (uc.id || `cur_uc_${idx}`) !== archivedId
+      );
+
+      return {
+        ...prev,
+        internalMed: {
+          ...baseIm,
+          labs: {
+            ...baseIm.labs,
+            urineCultures: nextArchived,
+          },
+        },
+      };
+    });
+    onRequestQuickSave?.();
+  };
+
   // زر أعلى الصفحة: "+ إضافة تفاصيل جديدة بالتاريخ" (يحفظ كامل تفاصيل الزيارة الحالية ويفضّي الصفحة للبيانات الجديدة)
   const handleAddFullVisitEntry = () => {
     const today = getClinicTodayDate();
@@ -1121,6 +1506,8 @@ export function EntPaperSheet({
               ultrasoundSummary: baseIm.ultrasound?.summary || '',
               rtKidneySummary: baseIm.ultrasound?.rtKidney?.summary || '',
               ltKidneySummary: baseIm.ultrasound?.ltKidney?.summary || '',
+              radiologyOrders: Array.isArray(baseIm.radiologyOrders) ? [...baseIm.radiologyOrders] : [],
+              radiologyResults: Array.isArray(baseIm.radiologyResults) ? [...baseIm.radiologyResults] : [],
               diagnosis: prev.diagnosis || '',
               treatmentNotes: prev.treatmentNotes || '',
               followUpDate: prev.followUpDate || '',
@@ -1188,6 +1575,8 @@ export function EntPaperSheet({
             rtKidney: { ...(baseIm.ultrasound?.rtKidney || {}), summary: '' },
             ltKidney: { ...(baseIm.ultrasound?.ltKidney || {}), summary: '' },
           },
+          radiologyOrders: [],
+          radiologyResults: [],
         },
       };
     });
@@ -2378,6 +2767,19 @@ export function EntPaperSheet({
             </div>
           )}
 
+          {/* B. Microbiology — Urine Culture & Sensitivity */}
+          <UrineCultureCard
+            value={internalMed.labs.urineCulture}
+            archivedCultures={internalMed.labs.urineCultures}
+            historyItems={urineCultureHistoryRows}
+            defaultDate={activeEntryDate}
+            onChange={(next) => setLab('urineCulture', next)}
+            onAddNewCulture={handleAddNewUrineCulture}
+            onEditArchivedCulture={handleEditArchivedUrineCulture}
+            onDeleteArchivedCulture={handleDeleteArchivedUrineCulture}
+            isPrintOnly={isPrintOnly}
+          />
+
           {/* قسم فحوصات حاضرة ومطلوبة (Present & Need) — مطوي افتراضياً لهدوء ورقة الكشف */}
           {(!isPrintOnly || nonEmptyPresentLabs.length > 0 || nonEmptyNeedLabs.length > 0) && (
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 overflow-hidden print:border-0 print:bg-transparent">
@@ -3195,6 +3597,23 @@ export function EntPaperSheet({
               </div>
             </div>
           )}
+
+          {/* Radiology & Imaging — Orders & Follow-up Results */}
+          <RadiologyOrdersCard
+            orders={internalMed.radiologyOrders || []}
+            results={internalMed.radiologyResults || []}
+            pendingPreviousOrders={pendingPreviousRadiologyOrders}
+            historyResults={radiologyHistoryRows}
+            defaultDate={activeEntryDate}
+            patientName={patient?.fullName || ''}
+            onChangeOrders={(nextOrders) =>
+              updateInternalMed((cur) => ({ ...cur, radiologyOrders: nextOrders }))
+            }
+            onChangeResults={(nextResults) =>
+              updateInternalMed((cur) => ({ ...cur, radiologyResults: nextResults }))
+            }
+            isPrintOnly={isPrintOnly}
+          />
         </section>
 
         {/* ============================================================== */}
@@ -3515,6 +3934,36 @@ export function EntPaperSheet({
                                   </button>
                                 ))}
                             </div>
+                          </div>
+                        )}
+                        {(card.radiologyOrders?.some(hasNonEmptyRadiologyOrder) ||
+                          card.radiologyResults?.some(hasNonEmptyRadiologyResult)) && (
+                          <div dir="ltr" className="text-left text-[11px] space-y-0.5">
+                            {card.radiologyOrders?.some(hasNonEmptyRadiologyOrder) && (
+                              <div>
+                                <strong className="text-cyan-900">Radiology Ordered:</strong>{' '}
+                                <span className="font-mono font-bold">
+                                  {card.radiologyOrders
+                                    .filter(hasNonEmptyRadiologyOrder)
+                                    .map((o) => o.studyName)
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                            {card.radiologyResults?.some(hasNonEmptyRadiologyResult) && (
+                              <div>
+                                <strong className="text-teal-900">Radiology Results:</strong>{' '}
+                                <span className="font-mono font-bold">
+                                  {card.radiologyResults
+                                    .filter(hasNonEmptyRadiologyResult)
+                                    .map(
+                                      (r) =>
+                                        `${r.studyName}: ${r.summary?.trim() || `${r.attachments?.length || 0} file(s)`}`
+                                    )
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                         {(card.prescriptionItems?.length || 0) > 0 && (

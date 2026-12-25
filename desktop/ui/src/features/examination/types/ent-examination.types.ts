@@ -129,6 +129,8 @@ export interface DatedClinicalEntry {
   ultrasoundSummary?: string;
   rtKidneySummary?: string;
   ltKidneySummary?: string;
+  radiologyOrders?: RadiologyOrderItem[];
+  radiologyResults?: RadiologyResultItem[];
   diagnosis?: string;
   treatmentNotes?: string;
   followUpDate?: string;
@@ -287,6 +289,26 @@ export interface SystemicExamData {
   cnsAndFoot?: string;
 }
 
+export type UrineCultureResult = '' | 'negative' | 'positive';
+
+export type AntibioticSensitivityStatus = 'S' | 'I' | 'R';
+
+export interface UrineCultureSensitivityItem {
+  id: string;
+  antibiotic: string;
+  status: AntibioticSensitivityStatus;
+}
+
+export interface UrineCultureData {
+  id?: string;
+  testDate?: string;
+  result?: UrineCultureResult;
+  organism?: string;
+  colonyCount?: string;
+  sensitivities?: UrineCultureSensitivityItem[];
+  notes?: string;
+}
+
 export interface NephrologyLabsData {
   labDate?: string;
   creatinine?: string;
@@ -323,6 +345,8 @@ export interface NephrologyLabsData {
   urineCrystals?: string;
   acr?: string;
   protein24h?: string;
+  urineCulture?: UrineCultureData;
+  urineCultures?: UrineCultureData[];
 }
 
 export interface KidneyUltrasoundSide {
@@ -352,12 +376,42 @@ export interface UltrasoundReportData {
   videoSummaries?: Record<string, string>;
 }
 
+export interface RadiologyAttachment {
+  id: string;
+  fileName: string;
+  url: string;
+  mimeType: string;
+  fileSize?: number;
+  uploadedAt: string;
+}
+
+export interface RadiologyOrderItem {
+  id: string;
+  studyName: string;
+  requestedDate: string;
+  notes?: string;
+}
+
+export interface RadiologyResultItem {
+  id: string;
+  orderId?: string;
+  studyName: string;
+  resultDate?: string;
+  requestedDate?: string;
+  requestedVisitNumber?: number;
+  summary: string;
+  attachments?: RadiologyAttachment[];
+  isUnordered?: boolean;
+}
+
 export interface InternalMedNephrologyExam {
   vitals: InternalMedVitals;
   renalHistory: RenalRiskHistory;
   systemic: SystemicExamData;
   labs: NephrologyLabsData;
   ultrasound: UltrasoundReportData;
+  radiologyOrders?: RadiologyOrderItem[];
+  radiologyResults?: RadiologyResultItem[];
   dietAndAdvice?: string[];
 }
 
@@ -377,6 +431,8 @@ export interface PreviousVisitSummary {
   labs?: NephrologyLabsData;
   systemic?: SystemicExamData;
   ultrasound?: UltrasoundReportData;
+  radiologyOrders?: RadiologyOrderItem[];
+  radiologyResults?: RadiologyResultItem[];
   sonarMedia?: SonarMediaAttachment[];
   prescriptionItems?: PrescriptionMedicine[];
   activeEntryDate?: string;

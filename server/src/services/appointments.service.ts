@@ -958,6 +958,8 @@ export class AppointmentsService {
             fattyLiverGrade: 'Normal',
             ascites: 'None',
           },
+          radiologyOrders: [],
+          radiologyResults: [],
           dietAndAdvice: Array.isArray(src.internalMed?.dietAndAdvice)
             ? src.internalMed.dietAndAdvice
             : [],
@@ -1146,6 +1148,12 @@ export class AppointmentsService {
         const labs = ent.internalMed?.labs || {};
         const systemic = ent.internalMed?.systemic || {};
         const ultrasound = ent.internalMed?.ultrasound || {};
+        const radiologyOrders = Array.isArray(ent.internalMed?.radiologyOrders)
+          ? ent.internalMed.radiologyOrders
+          : [];
+        const radiologyResults = Array.isArray(ent.internalMed?.radiologyResults)
+          ? ent.internalMed.radiologyResults
+          : [];
         const sonarMedia = Array.isArray(ent.sonarMedia) ? ent.sonarMedia : [];
         const datedEntries = Array.isArray(ent.datedEntries) ? ent.datedEntries : [];
         const additionalVisits = Array.isArray(ent.additionalVisits) ? ent.additionalVisits : [];
@@ -1160,12 +1168,43 @@ export class AppointmentsService {
         const activeEntryDate =
           ent.activeEntryDate || labs.labDate || clinicDateStr;
 
+        const isNonEmptyUrineCulture = (uc: any): boolean => {
+          if (!uc || typeof uc !== 'object') return false;
+          if (uc.result === 'negative' || uc.result === 'positive') return true;
+          if (String(uc.organism || '').trim()) return true;
+          if (String(uc.colonyCount || '').trim()) return true;
+          if (String(uc.notes || '').trim()) return true;
+          if (
+            Array.isArray(uc.sensitivities) &&
+            uc.sensitivities.some((s: any) => String(s?.antibiotic || '').trim().length > 0)
+          ) {
+            return true;
+          }
+          return false;
+        };
+
+        const hasUrineCultureData =
+          isNonEmptyUrineCulture((labs as any)?.urineCulture) ||
+          (Array.isArray((labs as any)?.urineCultures) &&
+            (labs as any).urineCultures.some(isNonEmptyUrineCulture));
+
+        const hasMeaningfulLabs =
+          hasUrineCultureData ||
+          Object.entries(labs).some(
+            ([k, v]) =>
+              k !== 'labDate' &&
+              k !== 'urineCulture' &&
+              k !== 'urineCultures' &&
+              typeof v !== 'object' &&
+              String(v || '').trim().length > 0,
+          );
+
         const hasMeaningfulData =
           Boolean(complaint.trim()) ||
           Boolean(diagnosis.trim()) ||
           Boolean(treatmentNotes.trim()) ||
           Object.values(vitals).some((v) => String(v || '').trim().length > 0) ||
-          Object.values(labs).some((v) => String(v || '').trim().length > 0) ||
+          hasMeaningfulLabs ||
           Boolean(
             systemic.clinicalExamSummary?.trim() ||
               systemic.head?.trim() ||
@@ -1183,6 +1222,13 @@ export class AppointmentsService {
             ultrasound.summary?.trim() ||
               ultrasound.rtKidney?.summary?.trim() ||
               ultrasound.ltKidney?.summary?.trim()
+          ) ||
+          radiologyOrders.some((o: any) => String(o?.studyName || '').trim().length > 0) ||
+          radiologyResults.some(
+            (r: any) =>
+              String(r?.summary || '').trim().length > 0 ||
+              String(r?.studyName || '').trim().length > 0 ||
+              (Array.isArray(r?.attachments) && r.attachments.length > 0),
           ) ||
           sonarMedia.length > 0 ||
           rxItems.length > 0 ||
@@ -1205,6 +1251,8 @@ export class AppointmentsService {
           labs,
           systemic,
           ultrasound,
+          radiologyOrders,
+          radiologyResults,
           sonarMedia,
           prescriptionItems: rxItems,
           datedEntries,

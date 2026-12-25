@@ -1,10 +1,14 @@
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import net from 'net';
 import http from 'http';
 import { app } from 'electron';
 import { LicenseManager } from './license-manager';
+
+const TOTAL_RAM_GB = os.totalmem() / (1024 * 1024 * 1024);
+const IS_LOW_SPEC_PC = TOTAL_RAM_GB <= 4.5;
 
 let supervisorLogBuffer: string[] = [];
 let supervisorLogTimer: NodeJS.Timeout | null = null;
@@ -331,13 +335,16 @@ export class ProcessSupervisor {
     const machineId = LicenseManager.getMachineId();
     const defaultStorage = fs.existsSync('D:\\') ? 'D:/ClinicDrAmrData/uploads' : 'C:/ClinicDrAmrData/uploads';
 
+    const isRunningDevServer = !app.isPackaged || !scriptPath;
+    const backendHeapMb = isRunningDevServer ? 1024 : IS_LOW_SPEC_PC ? 384 : 512;
+
     const child = spawn(command, args, {
       cwd,
       env: {
         ...process.env,
         PORT: '4010',
         NODE_ENV: 'production',
-        NODE_OPTIONS: '--max-old-space-size=256',
+        NODE_OPTIONS: `--max-old-space-size=${backendHeapMb}`,
         CLINIC_SERVER_AUTHORIZED: 'true',
         CLINIC_MACHINE_HWID: machineId,
         CLINIC_LICENSE_KEY: rawLicKey,
@@ -499,13 +506,16 @@ export class ProcessSupervisor {
 
     const socketUrl = apiUrl.replace(/\/api\/v1\/?$/, '');
 
+    const isRunningNextDev = !app.isPackaged || !resolved;
+    const frontendHeapMb = isRunningNextDev ? 2048 : IS_LOW_SPEC_PC ? 384 : 512;
+
     const child = spawn(command, args, {
       cwd,
       env: {
         ...process.env,
         PORT: String(uiPort),
         HOSTNAME: '127.0.0.1',
-        NODE_OPTIONS: '--max-old-space-size=384',
+        NODE_OPTIONS: `--max-old-space-size=${frontendHeapMb}`,
         API_URL: apiUrl,
         NEXT_PUBLIC_API_URL: apiUrl,
         NEXT_PUBLIC_SOCKET_URL: socketUrl,

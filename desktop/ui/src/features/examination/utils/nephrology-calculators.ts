@@ -436,6 +436,8 @@ export function createDefaultInternalMedExam(): InternalMedNephrologyExam {
       fattyLiverGrade: 'Normal',
       ascites: 'None',
     },
+    radiologyOrders: [],
+    radiologyResults: [],
     dietAndAdvice: [],
   };
 }
