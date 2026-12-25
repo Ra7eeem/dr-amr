@@ -17,7 +17,7 @@ interface BodyExaminationDiagramProps {
 }
 
 /**
- * خريطة الجسم التفاعلية للفحص الإكلينيكي (رأس، صدر، بطن، ذراعان، ساقان، وعلامتا الكلى اليمنى واليسرى)
+ * خريطة الجسم التشريحية الواقعية للفحص الإكلينيكي (رأس، صدر، بطن، أطراف، وعلامتا الكلى اليمنى واليسرى)
  * تتيح للطبيب الرسم والتأشير الحر بالقلم أو تحديد علامة الكلى بنقرة واحدة
  */
 export function BodyExaminationDiagram({
@@ -36,215 +36,121 @@ export function BodyExaminationDiagram({
   return (
     <div
       dir={dir}
-      className="flex flex-col items-center justify-start p-2 bg-slate-50/70 border border-slate-200 rounded-2xl select-none print:border-none print:p-0 print:bg-transparent"
+      className="flex flex-col items-center justify-between w-full h-full p-2.5 bg-white border border-slate-200/90 rounded-2xl shadow-2xs select-none print:border-none print:shadow-none print:p-0 print:bg-transparent"
     >
-      <span className="text-[11px] font-black text-[#074C3A] tracking-tight mb-1 text-center print:hidden">
-        {tr(
-          'خريطة الجسم والفحص (علّم بالقلم ✍️ أو الكلى)',
-          'Body Exam Map (Draw ✍️ or Mark Kidneys)'
-        )}
-      </span>
+      <div className="flex items-center justify-between w-full px-1 mb-1 print:hidden">
+        <span className="text-[11px] font-black text-[#074C3A] tracking-tight">
+          {tr('خريطة الفحص التشريحي', 'Anatomical Exam Map')}
+        </span>
+        <span className="text-[10px] font-bold text-slate-400">
+          {tr('ارسم بالقلم ✍️', 'Draw ✍️')}
+        </span>
+      </div>
 
       <DrawingCanvasOverlay
         initialDrawing={drawing}
         onSaveDrawing={onSaveDrawing}
         drawingHistory={drawingHistory}
         onAddSnapshot={onAddSnapshot}
-        width={236}
-        height={332}
+        width={248}
+        height={372}
         readOnly={readOnly}
       >
         <div
           dir="ltr"
-          className="relative w-full h-full flex items-center justify-center bg-white/80 rounded-xl print:bg-white"
+          className="relative w-full h-full flex items-center justify-center bg-white rounded-xl overflow-hidden"
         >
+          {/* صورة تشريحية طبية واقعية للجسم والكليتين (نسبة 2:3 مطابقة تماماً) */}
+          <img
+            src="/images/body-exam-anatomy.jpg"
+            alt={tr('رسم تشريحي واقعي للجسم البشري والكليتين', 'Realistic human body and kidneys anatomical diagram')}
+            draggable={false}
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
+
+          {/* طبقة العلامات الاتجاهية وتحديد الكلى اليمنى واليسرى فوق الرسم */}
           <svg
-            viewBox="0 0 240 340"
-            className="w-full h-full"
+            viewBox="0 0 248 372"
+            className="absolute inset-0 w-full h-full pointer-events-none"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
-            aria-label={tr('رسم تشريحي للجسم البشري والكليتين', 'Human body and kidneys anatomical diagram')}
           >
             {/* اتجاه المريض التشريحي */}
-            <text x="16" y="22" fontSize="10.5" fontWeight="800" fill="#475569" fontFamily="sans-serif">
+            <rect x="8" y="8" width="24" height="16" rx="5" fill="rgba(241,245,249,0.92)" stroke="#CBD5E1" strokeWidth="0.9" />
+            <text x="20" y="19.5" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#334155" fontFamily="sans-serif">
               Rt
             </text>
-            <text x="210" y="22" fontSize="10.5" fontWeight="800" fill="#475569" fontFamily="sans-serif">
+
+            <rect x="216" y="8" width="24" height="16" rx="5" fill="rgba(241,245,249,0.92)" stroke="#CBD5E1" strokeWidth="0.9" />
+            <text x="228" y="19.5" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#334155" fontFamily="sans-serif">
               Lt
             </text>
 
-            {/* الرأس والرقبة */}
-            <ellipse
-              cx="120"
-              cy="34"
-              rx="20"
-              ry="24"
-              fill="#F8FAFC"
-              stroke="#334155"
-              strokeWidth="2"
-            />
-            <path
-              d="M110 56 L110 70 L130 70 L130 56"
-              fill="#F8FAFC"
-              stroke="#334155"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-
-            {/* الجذع والأطراف (الصدر، البطن، الذراعين، الساقين) */}
-            <path
-              d="
-                M110 70
-                C96 71, 76 74, 68 84
-                L44 134
-                L30 184
-                C27 191, 31 198, 37 198
-                C42 198, 46 193, 48 186
-                L63 142
-                L75 112
-                L77 166
-                L75 210
-                L77 272
-                L74 322
-                C74 330, 81 334, 88 334
-                C95 334, 100 329, 100 322
-                L104 268
-                L111 224
-                C114 218, 126 218, 129 224
-                L136 268
-                L140 322
-                C140 329, 145 334, 152 334
-                C159 334, 166 330, 166 322
-                L163 272
-                L165 210
-                L163 166
-                L165 112
-                L177 142
-                L192 186
-                C194 193, 198 198, 203 198
-                C209 198, 213 191, 210 184
-                L196 134
-                L172 84
-                C164 74, 144 71, 130 70
-                Z
-              "
-              fill="#F8FAFC"
-              stroke="#334155"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-
-            {/* خطوط إرشادية خفيفة للصدر والقلب */}
-            <path
-              d="M90 88 C90 110, 92 128, 120 130 C148 128, 150 110, 150 88"
-              stroke="#94A3B8"
-              strokeWidth="1.2"
-              strokeDasharray="3 3"
-            />
-            <path
-              d="M120 74 L120 205"
-              stroke="#CBD5E1"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-            <line
-              x1="78"
-              y1="136"
-              x2="162"
-              y2="136"
-              stroke="#CBD5E1"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-            <line
-              x1="78"
-              y1="176"
-              x2="162"
-              y2="176"
-              stroke="#CBD5E1"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-
-            {/* علامة الكلى اليمنى (موضع تشريحي على جانب Rt) */}
-            <g>
-              {rtMarked && (
+            {/* علامة الكلى اليمنى (موضع تشريحي على يسار الصورة) */}
+            {rtMarked && (
+              <g>
                 <circle
-                  cx="96"
-                  cy="158"
-                  r="14"
-                  fill="rgba(220, 38, 38, 0.14)"
+                  cx="109"
+                  cy="150"
+                  r="15"
+                  fill="rgba(220, 38, 38, 0.16)"
                   stroke="#DC2626"
-                  strokeWidth="1.5"
-                  strokeDasharray="2.5 2"
+                  strokeWidth="2"
+                  strokeDasharray="3 2"
                 />
-              )}
-              <path
-                d="M98 148 C90 147, 86 153, 87 160 C88 166, 94 169, 99 167 C102 165, 101 162, 99 160 C97 158, 97 156, 99 154 C101 152, 101 149, 98 148 Z"
-                fill={rtMarked ? '#FCA5A5' : '#E0F2FE'}
-                stroke={rtMarked ? '#DC2626' : '#0284C7'}
-                strokeWidth={rtMarked ? '2.2' : '1.4'}
-              />
-              {rtMarked && (
-                <text x="93" y="161" fontSize="9" fontWeight="900" fill="#991B1B">
+                <circle cx="109" cy="150" r="7.5" fill="#DC2626" />
+                <text
+                  x="109"
+                  y="153.5"
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontWeight="900"
+                  fill="#FFFFFF"
+                >
                   ✓
                 </text>
-              )}
-            </g>
+              </g>
+            )}
 
-            {/* علامة الكلى اليسرى (موضع تشريحي على جانب Lt) */}
-            <g>
-              {ltMarked && (
+            {/* علامة الكلى اليسرى (موضع تشريحي على يمين الصورة) */}
+            {ltMarked && (
+              <g>
                 <circle
-                  cx="144"
-                  cy="154"
-                  r="14"
-                  fill="rgba(220, 38, 38, 0.14)"
+                  cx="139"
+                  cy="147"
+                  r="15"
+                  fill="rgba(220, 38, 38, 0.16)"
                   stroke="#DC2626"
-                  strokeWidth="1.5"
-                  strokeDasharray="2.5 2"
+                  strokeWidth="2"
+                  strokeDasharray="3 2"
                 />
-              )}
-              <path
-                d="M142 144 C150 143, 154 149, 153 156 C152 162, 146 165, 141 163 C138 161, 139 158, 141 156 C143 154, 143 152, 141 150 C139 148, 139 145, 142 144 Z"
-                fill={ltMarked ? '#FCA5A5' : '#E0F2FE'}
-                stroke={ltMarked ? '#DC2626' : '#0284C7'}
-                strokeWidth={ltMarked ? '2.2' : '1.4'}
-              />
-              {ltMarked && (
-                <text x="140" y="157" fontSize="9" fontWeight="900" fill="#991B1B">
+                <circle cx="139" cy="147" r="7.5" fill="#DC2626" />
+                <text
+                  x="139"
+                  y="150.5"
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontWeight="900"
+                  fill="#FFFFFF"
+                >
                   ✓
                 </text>
-              )}
-            </g>
-
-            {/* تسميات المناطق التشريحية بلطف */}
-            <text x="120" y="106" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#64748B">
-              Chest
-            </text>
-            <text x="120" y="164" textAnchor="middle" fontSize="8" fontWeight="700" fill="#64748B">
-              Abd
-            </text>
-            <text x="89" y="280" textAnchor="middle" fontSize="8" fontWeight="700" fill="#94A3B8">
-              Rt
-            </text>
-            <text x="151" y="280" textAnchor="middle" fontSize="8" fontWeight="700" fill="#94A3B8">
-              Lt
-            </text>
+              </g>
+            )}
           </svg>
         </div>
       </DrawingCanvasOverlay>
 
       {/* أزرار التأشير السريع على علامة الكلى اليمنى واليسرى */}
       {!readOnly ? (
-        <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2 w-full print:hidden">
+        <div className="grid grid-cols-2 gap-1.5 mt-2 w-full print:hidden">
           <button
             type="button"
             onClick={() => onToggleKidney?.('rt')}
-            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border transition-all inline-flex items-center gap-1 cursor-pointer ${
+            className={`px-2 py-1.5 rounded-xl text-[10.5px] font-black border transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
               rtMarked
                 ? 'bg-rose-600 text-white border-rose-700 shadow-2xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/60'
             }`}
             title={tr('تحديد / إلغاء تحديد علامة الكلى اليمنى', 'Mark / unmark Right Kidney')}
           >
@@ -255,10 +161,10 @@ export function BodyExaminationDiagram({
           <button
             type="button"
             onClick={() => onToggleKidney?.('lt')}
-            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border transition-all inline-flex items-center gap-1 cursor-pointer ${
+            className={`px-2 py-1.5 rounded-xl text-[10.5px] font-black border transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
               ltMarked
                 ? 'bg-rose-600 text-white border-rose-700 shadow-2xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/60'
             }`}
             title={tr('تحديد / إلغاء تحديد علامة الكلى اليسرى', 'Mark / unmark Left Kidney')}
           >

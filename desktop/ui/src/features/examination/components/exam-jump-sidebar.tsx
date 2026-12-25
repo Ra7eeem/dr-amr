@@ -40,15 +40,6 @@ const JUMP_SECTIONS: Array<{
     colorClass: 'bg-sky-50 hover:bg-sky-600 hover:text-white text-sky-800 border-sky-200',
   },
   {
-    id: 'examination',
-    letter: 'E',
-    sectionId: 'section-examination',
-    focusSelector: 'input, textarea',
-    title: 'الفحص الإكلينيكي Systemic Exam (اضغط E أو Alt+E)',
-    tooltip: 'Systemic Exam (E)',
-    colorClass: 'bg-emerald-50 hover:bg-[#0B7B5E] hover:text-white text-[#0B7B5E] border-emerald-200',
-  },
-  {
     id: 'labs',
     letter: 'L',
     sectionId: 'section-labs',
@@ -56,6 +47,15 @@ const JUMP_SECTIONS: Array<{
     title: 'التحاليل و eGFR Labs (اضغط L أو Alt+L)',
     tooltip: 'Renal Labs & eGFR (L)',
     colorClass: 'bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 border-indigo-200',
+  },
+  {
+    id: 'examination',
+    letter: 'E',
+    sectionId: 'section-examination',
+    focusSelector: 'input, textarea',
+    title: 'الفحص الإكلينيكي وخريطة الجسم Exam (اضغط E أو Alt+E)',
+    tooltip: 'Clinical Exam & Body Map (E)',
+    colorClass: 'bg-emerald-50 hover:bg-[#0B7B5E] hover:text-white text-[#0B7B5E] border-emerald-200',
   },
   {
     id: 'sonar',

@@ -444,6 +444,8 @@ export function EntPaperSheet({
   const [showSymptomChips, setShowSymptomChips] = useState(false);
   const [showDetailedExam, setShowDetailedExam] = useState(false);
   const [showExtraLabs, setShowExtraLabs] = useState(false);
+  const [showPresentNeedLabs, setShowPresentNeedLabs] = useState(false);
+  const [showNeedShortcuts, setShowNeedShortcuts] = useState(false);
   const [showDetailedUs, setShowDetailedUs] = useState(false);
   const [collapsedHistoryIds, setCollapsedHistoryIds] = useState<Record<string, boolean>>({});
   const [showAllOlderCards, setShowAllOlderCards] = useState(false);
@@ -1383,6 +1385,11 @@ export function EntPaperSheet({
         ];
 
   const needList = getEditableRequestedLabs(examData.investigations);
+  const nonEmptyPresentLabs = presentList.filter(
+    (item) =>
+      String(item?.name || '').trim().length > 0 ||
+      String(item?.revealed || '').trim().length > 0
+  );
   const nonEmptyNeedLabs = getNonEmptyRequestedLabs(examData.investigations);
   const selectedNeedLabKeys = new Set(
     nonEmptyNeedLabs.map((item) => normalizeLabName(item.name))
@@ -1768,7 +1775,7 @@ export function EntPaperSheet({
                     onClick={() => setShowExtraVitals((v) => !v)}
                     className="text-[11px] font-bold text-slate-500 hover:text-[#0B7B5E] cursor-pointer"
                   >
-                    {showExtraVitals ? 'أقل ▲' : '+ الوزن الجاف/SpO2'}
+                    {showExtraVitals ? 'أقل ▲' : '+ الحرارة / الوزن الجاف / الطول'}
                   </button>
                 </div>
               )}
@@ -1805,6 +1812,16 @@ export function EntPaperSheet({
                 readOnly={isPrintOnly}
               />
               <MetricBox
+                label="السكر (RBS)"
+                unit="mg/dL"
+                hint={latestPriorVitals?.rbs ? `السابق: ${latestPriorVitals.rbs}` : undefined}
+                value={internalMed.vitals.rbs}
+                onChange={(v) => setVital('rbs', v)}
+                placeholder="110"
+                highlight={Number(internalMed.vitals.rbs) >= 200}
+                readOnly={isPrintOnly}
+              />
+              <MetricBox
                 label="النبض (HR)"
                 unit="bpm"
                 hint={
@@ -1815,29 +1832,6 @@ export function EntPaperSheet({
                 value={internalMed.vitals.heartRate}
                 onChange={(v) => setVital('heartRate', v)}
                 placeholder="76"
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="الحرارة"
-                unit="°C"
-                hint={
-                  latestPriorVitals?.temperature
-                    ? `السابق: ${latestPriorVitals.temperature}`
-                    : undefined
-                }
-                value={internalMed.vitals.temperature}
-                onChange={(v) => setVital('temperature', v)}
-                placeholder="37.0"
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="السكر (RBS)"
-                unit="mg/dL"
-                hint={latestPriorVitals?.rbs ? `السابق: ${latestPriorVitals.rbs}` : undefined}
-                value={internalMed.vitals.rbs}
-                onChange={(v) => setVital('rbs', v)}
-                placeholder="110"
-                highlight={Number(internalMed.vitals.rbs) >= 200}
                 readOnly={isPrintOnly}
               />
               <MetricBox
@@ -1853,10 +1847,33 @@ export function EntPaperSheet({
                 placeholder="75"
                 readOnly={isPrintOnly}
               />
+              <MetricBox
+                label="SpO2"
+                unit="%"
+                hint={latestPriorVitals?.spo2 ? `السابق: ${latestPriorVitals.spo2}` : undefined}
+                value={internalMed.vitals.spo2}
+                onChange={(v) => setVital('spo2', v)}
+                placeholder="98"
+                highlight={Boolean(internalMed.vitals.spo2) && Number(internalMed.vitals.spo2) < 94}
+                readOnly={isPrintOnly}
+              />
             </div>
 
             {showExtraVitals && (
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1">
+                <MetricBox
+                  label="الحرارة"
+                  unit="°C"
+                  hint={
+                    latestPriorVitals?.temperature
+                      ? `السابق: ${latestPriorVitals.temperature}`
+                      : undefined
+                  }
+                  value={internalMed.vitals.temperature}
+                  onChange={(v) => setVital('temperature', v)}
+                  placeholder="37.0"
+                  readOnly={isPrintOnly}
+                />
                 <MetricBox
                   label="الوزن الجاف"
                   unit="kg"
@@ -1871,14 +1888,6 @@ export function EntPaperSheet({
                   value={internalMed.vitals.heightCm}
                   onChange={(v) => setVital('heightCm', v)}
                   placeholder="170"
-                  readOnly={isPrintOnly}
-                />
-                <MetricBox
-                  label="SpO2"
-                  unit="%"
-                  value={internalMed.vitals.spo2}
-                  onChange={(v) => setVital('spo2', v)}
-                  placeholder="98"
                   readOnly={isPrintOnly}
                 />
                 <MetricBox
@@ -2192,700 +2201,789 @@ export function EntPaperSheet({
         </section>
 
         {/* ============================================================== */}
-        {/* 2. الفحص الإكلينيكي (Emerald) + التحاليل (Indigo)              */}
+        {/* ============================================================== */}
+        {/* 2. التحاليل ووظائف الكلى (Indigo) — مرتبة حسب أولوية الكشف     */}
+        {/* ============================================================== */}
+        <section
+          id="section-labs"
+          className="bg-white rounded-2xl border border-indigo-200/80 border-s-4 border-s-indigo-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
+                <FlaskConical className="w-3.5 h-3.5 text-indigo-600 print:hidden" />
+                <h2 className="text-xs font-black">
+                  2. التحاليل ووظائف الكلى ({isAddedNowMode ? 'البيانات الآن' : 'البيانات الحالية'})
+                </h2>
+              </span>
+              {egfrResult && (
+                <span
+                  className={`text-[10.5px] font-black px-2 py-0.5 rounded-full border ${egfrResult.badgeClass}`}
+                >
+                  eGFR {egfrResult.egfr} · {egfrResult.stage}
+                </span>
+              )}
+              {albuminuriaStage && (
+                <span
+                  className={`text-[10.5px] font-black px-2 py-0.5 rounded-full border ${albuminuriaStage.badgeClass}`}
+                >
+                  {albuminuriaStage.stage}
+                </span>
+              )}
+            </div>
+
+            {!isPrintOnly && (
+              <div className="flex items-center gap-1.5 flex-wrap print:hidden">
+                <button
+                  type="button"
+                  onClick={handleAddNewLabsEntry}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer"
+                  title="حفظ أرقام التحاليل الحالية بالتاريخ وإدخال تحاليل جديدة الآن"
+                >
+                  <Plus className="w-3 h-3 stroke-[2.5]" />
+                  <span>+ تحاليل جديدة بالتاريخ</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowExtraLabs((v) => !v)}
+                  className="px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-[11px] font-bold text-slate-600 hover:text-indigo-700 cursor-pointer"
+                >
+                  {showExtraLabs ? 'إخفاء التحاليل الإضافية ▲' : '+ باقي التحاليل (Uric / LFT / Ca / PTH)'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* التحاليل اليومية الأساسية (أعلى أولوية في الباطنة والكلى) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <MetricBox
+              inputRef={creatinineInputRef}
+              label="Creatinine"
+              unit="mg/dL"
+              hint={
+                latestPriorLabs?.creatinine
+                  ? `السابق: ${latestPriorLabs.creatinine}`
+                  : undefined
+              }
+              value={internalMed.labs.creatinine}
+              onChange={(v) => setLab('creatinine', v)}
+              placeholder="0.9"
+              highlight={Number(internalMed.labs.creatinine) > 1.3}
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="Urea / BUN"
+              unit="mg/dL"
+              hint={latestPriorLabs?.urea ? `السابق: ${latestPriorLabs.urea}` : undefined}
+              value={internalMed.labs.urea}
+              onChange={(v) => setLab('urea', v)}
+              placeholder="30"
+              highlight={Number(internalMed.labs.urea) > 45}
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="K+"
+              unit="mEq/L"
+              hint={latestPriorLabs?.k ? `السابق: ${latestPriorLabs.k}` : undefined}
+              value={internalMed.labs.k}
+              onChange={(v) => setLab('k', v)}
+              placeholder="4.2"
+              highlight={
+                Boolean(internalMed.labs.k) &&
+                (Number(internalMed.labs.k) >= 5.2 || Number(internalMed.labs.k) < 3.5)
+              }
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="Na+"
+              unit="mEq/L"
+              hint={latestPriorLabs?.na ? `السابق: ${latestPriorLabs.na}` : undefined}
+              value={internalMed.labs.na}
+              onChange={(v) => setLab('na', v)}
+              placeholder="138"
+              highlight={
+                Boolean(internalMed.labs.na) &&
+                (Number(internalMed.labs.na) < 135 || Number(internalMed.labs.na) > 145)
+              }
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="Hb"
+              unit="g/dL"
+              hint={latestPriorLabs?.hb ? `السابق: ${latestPriorLabs.hb}` : undefined}
+              value={internalMed.labs.hb}
+              onChange={(v) => setLab('hb', v)}
+              placeholder="12.5"
+              highlight={Boolean(internalMed.labs.hb) && Number(internalMed.labs.hb) < 11}
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="HbA1c"
+              unit="%"
+              hint={latestPriorLabs?.hba1c ? `السابق: ${latestPriorLabs.hba1c}` : undefined}
+              value={internalMed.labs.hba1c}
+              onChange={(v) => setLab('hba1c', v)}
+              placeholder="6.5"
+              highlight={Number(internalMed.labs.hba1c) >= 7}
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="Urine ACR"
+              unit="mg/g"
+              hint={latestPriorLabs?.acr ? `السابق: ${latestPriorLabs.acr}` : undefined}
+              value={internalMed.labs.acr || internalMed.labs.urineProtein}
+              onChange={(v) => setLab('acr', v)}
+              placeholder="< 30"
+              readOnly={isPrintOnly}
+            />
+            <MetricBox
+              label="Pus / RBC"
+              unit="Urine"
+              hint={latestPriorLabs?.urinePus ? `السابق: ${latestPriorLabs.urinePus}` : undefined}
+              value={internalMed.labs.urinePus}
+              onChange={(v) => setLab('urinePus', v)}
+              placeholder="2-4"
+              readOnly={isPrintOnly}
+            />
+          </div>
+
+          {/* التحاليل التكميلية والدورية (مرتبة حسب الأولوية ومطوية افتراضياً) */}
+          {showExtraLabs && (
+            <div className="pt-1.5 border-t border-slate-100">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                <MetricBox label="Uric Acid" unit="mg/dL" value={internalMed.labs.uricAcid} onChange={(v) => setLab('uricAcid', v)} placeholder="5.5" readOnly={isPrintOnly} />
+                <MetricBox label="ALT / AST" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25/24" readOnly={isPrintOnly} />
+                <MetricBox label="Albumin" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
+                <MetricBox label="Ca++" unit="mg/dL" value={internalMed.labs.ca} onChange={(v) => setLab('ca', v)} placeholder="9.2" readOnly={isPrintOnly} />
+                <MetricBox label="PO4" unit="mg/dL" value={internalMed.labs.po4} onChange={(v) => setLab('po4', v)} placeholder="3.8" readOnly={isPrintOnly} />
+                <MetricBox label="HCO3" unit="mEq/L" value={internalMed.labs.hco3} onChange={(v) => setLab('hco3', v)} placeholder="24" readOnly={isPrintOnly} />
+                <MetricBox label="LDL / TG" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
+                <MetricBox label="Ferritin" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
+                <MetricBox label="PTH" unit="pg/mL" value={internalMed.labs.pth} onChange={(v) => setLab('pth', v)} placeholder="45" readOnly={isPrintOnly} />
+                <MetricBox label="Vit D" unit="ng/mL" value={internalMed.labs.vitD} onChange={(v) => setLab('vitD', v)} placeholder="32" readOnly={isPrintOnly} />
+              </div>
+            </div>
+          )}
+
+          {/* قسم فحوصات حاضرة ومطلوبة (Present & Need) — مطوي افتراضياً لهدوء ورقة الكشف */}
+          {(!isPrintOnly || nonEmptyPresentLabs.length > 0 || nonEmptyNeedLabs.length > 0) && (
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 overflow-hidden print:border-0 print:bg-transparent">
+              {!isPrintOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowPresentNeedLabs((v) => !v)}
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-100/70 transition-colors cursor-pointer print:hidden"
+                >
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <span className="font-black text-slate-700 shrink-0">
+                      فحوصات حاضرة ومطلوبة (Present &amp; Need)
+                    </span>
+                    {nonEmptyPresentLabs.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[10px] font-bold shrink-0">
+                        حاضرة: {nonEmptyPresentLabs.length}
+                      </span>
+                    )}
+                    {nonEmptyNeedLabs.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#0B7B5E] border border-emerald-200 text-[10px] font-black shrink-0">
+                        مطلوبة للروشتة: {nonEmptyNeedLabs.length}
+                      </span>
+                    )}
+                    {!showPresentNeedLabs && nonEmptyNeedLabs.length > 0 && (
+                      <span className="text-[10.5px] font-bold text-slate-500 truncate max-w-[360px]">
+                        ({nonEmptyNeedLabs.map((i) => i.name).join(' • ')})
+                      </span>
+                    )}
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 shrink-0">
+                    <span>{showPresentNeedLabs ? 'إغلاق' : 'فتح التفاصيل'}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        showPresentNeedLabs ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+              )}
+
+              {(showPresentNeedLabs || isPrintOnly) && (
+                <div className="p-2.5 border-t border-slate-200/70 bg-white grid grid-cols-1 md:grid-cols-2 gap-3 text-xs print:border-0 print:p-0">
+                  {/* فحوصات حاضرة */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-slate-700">فحوصات حاضرة (Present):</span>
+                      {!isPrintOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateInvList('presentList', [
+                              ...presentList,
+                              { id: 'p_' + Date.now(), name: '', revealed: '' },
+                            ])
+                          }
+                          className="text-[11px] font-bold text-[#0B7B5E] hover:underline cursor-pointer print:hidden"
+                        >
+                          + إضافة
+                        </button>
+                      )}
+                    </div>
+                    {(isPrintOnly ? nonEmptyPresentLabs : presentList).map((item, idx) => (
+                      <div key={item.id || idx} className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={item.name || ''}
+                          onChange={(e) => {
+                            const next = [...presentList];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            updateInvList('presentList', next);
+                          }}
+                          placeholder="اسم الفحص..."
+                          readOnly={isPrintOnly}
+                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-xs focus:outline-none focus:border-indigo-500"
+                        />
+                        <input
+                          type="text"
+                          value={item.revealed || ''}
+                          onChange={(e) => {
+                            const next = [...presentList];
+                            next[idx] = { ...next[idx], revealed: e.target.value };
+                            updateInvList('presentList', next);
+                          }}
+                          placeholder="النتيجة..."
+                          readOnly={isPrintOnly}
+                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-xs focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* فحوصات مطلوبة (متزامنة مع ظهر الروشتة) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <span className="font-black text-indigo-950">
+                        فحوصات مطلوبة (Need — تُطبع في ظهر الروشتة):
+                      </span>
+                      {!isPrintOnly && (
+                        <div className="flex items-center gap-2 print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => setShowNeedShortcuts((v) => !v)}
+                            className="text-[10.5px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            {showNeedShortcuts ? 'إخفاء الاختصارات ▲' : '+ اختصارات سريعة ▼'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateInvList('needList', [
+                                ...needList,
+                                { id: 'n_' + Date.now(), name: '', revealed: '' },
+                              ])
+                            }
+                            className="text-[11px] font-bold text-[#0B7B5E] hover:underline cursor-pointer"
+                          >
+                            + خانة
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {!isPrintOnly && showNeedShortcuts && (
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5 print:hidden">
+                        <div className="flex flex-wrap gap-1">
+                          {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
+                            <button
+                              key={panel.id}
+                              type="button"
+                              onClick={() =>
+                                onChange((prev) => ({
+                                  ...prev,
+                                  investigations: addRequestedLabPanel(
+                                    prev.investigations,
+                                    panel.labs
+                                  ),
+                                }))
+                              }
+                              title={panel.labs.join(' + ')}
+                              className="px-2 py-0.5 rounded-lg bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-[10px] font-black transition-colors cursor-pointer"
+                            >
+                              + {panel.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {QUICK_REQUESTED_LAB_SHORTCUTS.map((sc) => {
+                            const isSelected = selectedNeedLabKeys.has(
+                              normalizeLabName(sc.value)
+                            );
+                            return (
+                              <button
+                                key={sc.id}
+                                type="button"
+                                onClick={() =>
+                                  onChange((prev) => ({
+                                    ...prev,
+                                    investigations: toggleRequestedLab(
+                                      prev.investigations,
+                                      sc.value
+                                    ),
+                                  }))
+                                }
+                                title={`${sc.value} — ${sc.hintAr}`}
+                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#0B7B5E] text-white border-[#0B7B5E]'
+                                    : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {isSelected ? '✓ ' : '+ '}
+                                {sc.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      {(isPrintOnly ? nonEmptyNeedLabs : needList).map((item, idx) => (
+                        <div key={item.id || idx} className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-black text-indigo-800 font-mono w-5 text-center shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <input
+                            type="text"
+                            dir="auto"
+                            value={item.name || ''}
+                            onChange={(e) => {
+                              const next = [...needList];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              updateInvList('needList', next);
+                            }}
+                            placeholder="اسم الفحص المطلوب..."
+                            readOnly={isPrintOnly}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-bold text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                          />
+                          {!isPrintOnly && (needList.length > 1 || Boolean(item.name?.trim())) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = needList.filter((_, i) => i !== idx);
+                                updateInvList('needList', next);
+                              }}
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer print:hidden"
+                              title="حذف الفحص"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* جدول التحاليل السابقة بالتاريخ (ملموم: تحاليل فقط بدون تكرار) */}
+          {labsHistoryRows.length > 0 && (
+            <div className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
+                      <th className="py-1 px-2 whitespace-nowrap">التاريخ / الحالة</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">Creat (eGFR)</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">Hb</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
+                      <th className="py-1 px-2 whitespace-nowrap text-center">ACR</th>
+                      <th className="py-1 px-2 whitespace-nowrap">أخرى</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-indigo-100/70">
+                    <tr className="bg-emerald-50/75 font-bold">
+                      <td className="py-1 px-2 whitespace-nowrap">
+                        <span className="px-1.5 py-0.2 rounded bg-[#0B7B5E] text-white text-[10px] font-black me-1">
+                          {isAddedNowMode ? 'البيانات الآن' : 'الحالية'}
+                        </span>
+                        <span dir="ltr" className="font-mono font-black text-emerald-950">
+                          {activeEntryDate}
+                        </span>
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.creatinine
+                          ? `${internalMed.labs.creatinine}${egfrResult ? ` (${egfrResult.egfr})` : ''}`
+                          : '—'}
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.urea || '—'}
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.k || '—'}
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.hb || '—'}
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.hba1c || '—'}
+                      </td>
+                      <td dir="ltr" className="py-1 px-2 text-center font-mono">
+                        {internalMed.labs.acr || internalMed.labs.urineProtein || '—'}
+                      </td>
+                      <td className="py-1 px-2 text-[10px]">
+                        {(() => {
+                          const extras = extractExtraLabList(internalMed.labs);
+                          return extras.length > 0
+                            ? extras.map((x) => `${x.label}: ${x.value}`).join(' · ')
+                            : '—';
+                        })()}
+                      </td>
+                    </tr>
+
+                    {labsHistoryRows.map((row) => {
+                      const rowEgfr = row.labs.creatinine
+                        ? calculateEgfrCkdEpi2021(
+                            row.labs.creatinine,
+                            patient?.age,
+                            patient?.gender
+                          )
+                        : null;
+                      const rowExtras = extractExtraLabList(row.labs);
+                      return (
+                        <tr key={row.id} className="bg-white">
+                          <td className="py-1 px-2 whitespace-nowrap">
+                            <div className="flex items-center gap-1">
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-black text-slate-700">
+                                {row.badgeText}
+                              </span>
+                              {row.isEditableDate && !isPrintOnly ? (
+                                <input
+                                  type="date"
+                                  dir="ltr"
+                                  value={row.date}
+                                  onChange={(e) =>
+                                    handleUpdateDatedEntryDate(row.id, e.target.value)
+                                  }
+                                  className="font-mono font-bold text-slate-700 bg-transparent focus:outline-none text-[11px]"
+                                />
+                              ) : (
+                                <span dir="ltr" className="font-mono font-bold text-slate-700">
+                                  {row.date || '—'}
+                                </span>
+                              )}
+                              {row.isDeletable && !isPrintOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDatedEntry(row.id, row.date)}
+                                  className="text-slate-300 hover:text-rose-600 cursor-pointer print:hidden"
+                                  title="حذف"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.creatinine
+                              ? `${row.labs.creatinine}${rowEgfr ? ` (${rowEgfr.egfr})` : ''}`
+                              : '—'}
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.urea || '—'}
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.k || '—'}
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.hb || '—'}
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.hba1c || '—'}
+                          </td>
+                          <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
+                            {row.labs.acr || row.labs.urineProtein || '—'}
+                          </td>
+                          <td className="py-1 px-2 text-[10px] font-bold text-slate-600">
+                            {rowExtras.length > 0
+                              ? rowExtras.map((x) => `${x.label}: ${x.value}`).join(' · ')
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ============================================================== */}
+        {/* 3. الفحص الإكلينيكي وخريطة الجسم التشريحية الواقعية (Emerald)  */}
         {/* ============================================================== */}
         <section
           id="section-examination"
           className="bg-white rounded-2xl border border-emerald-200/80 border-s-4 border-s-emerald-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
         >
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
-                  <Stethoscope className="w-3.5 h-3.5 text-[#0B7B5E] print:hidden" />
-                  <h2 className="text-xs font-black">2. الفحص الإكلينيكي</h2>
-                </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
+                <Stethoscope className="w-3.5 h-3.5 text-[#0B7B5E] print:hidden" />
+                <h2 className="text-xs font-black">3. الفحص الإكلينيكي وخريطة الجسم</h2>
+              </span>
 
-                <button
-                  type="button"
+              <button
+                type="button"
+                disabled={isPrintOnly}
+                onClick={() => setSystemic('pallor', !internalMed.systemic.pallor)}
+                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors ${
+                  internalMed.systemic.pallor
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-amber-50'
+                }`}
+              >
+                {internalMed.systemic.pallor ? '✓ ' : ''}شحوب
+              </button>
+              <button
+                type="button"
+                disabled={isPrintOnly}
+                onClick={() => setSystemic('jaundice', !internalMed.systemic.jaundice)}
+                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors ${
+                  internalMed.systemic.jaundice
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-amber-50'
+                }`}
+              >
+                {internalMed.systemic.jaundice ? '✓ ' : ''}صفراء
+              </button>
+              <label
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-black ${
+                  internalMed.systemic.edemaGrade && internalMed.systemic.edemaGrade !== 'None'
+                    ? 'bg-rose-50 text-rose-800 border-rose-300'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>التورم:</span>
+                <select
                   disabled={isPrintOnly}
-                  onClick={() => setSystemic('pallor', !internalMed.systemic.pallor)}
-                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
-                    internalMed.systemic.pallor
-                      ? 'bg-amber-600 text-white border-amber-700'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
+                  value={internalMed.systemic.edemaGrade || 'None'}
+                  onChange={(e) => setSystemic('edemaGrade', e.target.value as any)}
+                  className="bg-transparent font-black focus:outline-none"
                 >
-                  {internalMed.systemic.pallor ? '✓ ' : ''}شحوب
-                </button>
-                <button
-                  type="button"
-                  disabled={isPrintOnly}
-                  onClick={() => setSystemic('jaundice', !internalMed.systemic.jaundice)}
-                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
-                    internalMed.systemic.jaundice
-                      ? 'bg-amber-600 text-white border-amber-700'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {internalMed.systemic.jaundice ? '✓ ' : ''}صفراء
-                </button>
-                <label
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-black ${
-                    internalMed.systemic.edemaGrade && internalMed.systemic.edemaGrade !== 'None'
-                      ? 'bg-rose-50 text-rose-800 border-rose-300'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>التورم:</span>
-                  <select
-                    disabled={isPrintOnly}
-                    value={internalMed.systemic.edemaGrade || 'None'}
-                    onChange={(e) => setSystemic('edemaGrade', e.target.value as any)}
-                    className="bg-transparent font-black focus:outline-none"
-                  >
-                    <option value="None">لا يوجد</option>
-                    <option value="+1">+1</option>
-                    <option value="+2">+2</option>
-                    <option value="+3">+3</option>
-                    <option value="+4">+4</option>
-                  </select>
-                </label>
-              </div>
-
-              {!isPrintOnly && (
-                <div className="flex items-center gap-1.5 print:hidden">
-                  <button
-                    type="button"
-                    onClick={applyNormalExam}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0B7B5E] hover:bg-[#09634C] text-white text-[11px] font-black cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>فحص طبيعي ✓</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowDetailedExam((v) => !v)}
-                    className="text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
-                  >
-                    {showDetailedExam ? 'إخفاء التفاصيل ▲' : '+ CVS / AVF / CNS'}
-                  </button>
-                </div>
-              )}
+                  <option value="None">لا يوجد</option>
+                  <option value="+1">+1</option>
+                  <option value="+2">+2</option>
+                  <option value="+3">+3</option>
+                  <option value="+4">+4</option>
+                </select>
+              </label>
             </div>
 
-            {/* خريطة الجسم التفاعلية مع تفاصيل اليمين (الرأس/الصدر/البطن) والشمال (الإيدين/الرجل) وعلامة الكلى */}
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_258px_minmax(0,1fr)] gap-3 items-start pt-1">
-              {/* العمود الأيمن (في RTL): الرأس + الصدر + البطن */}
-              <div className="space-y-2">
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-emerald-950 block">
-                    الرأس والرقبة (Head &amp; Neck):
-                  </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.head || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('head', v)}
-                    placeholder="تفاصيل الرأس، الوجه، العينين، والرقبة..."
-                    baseFontSize={12}
-                  />
-                </div>
-
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-emerald-950 block">
-                    الصدر والقلب (Chest &amp; CVS):
-                  </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.chest || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('chest', v)}
-                    placeholder="تفاصيل الصدر، التنفس، وأصوات القلب..."
-                    baseFontSize={12}
-                  />
-                </div>
-
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-emerald-950 block">
-                    البطن (Abdomen):
-                  </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.abdomen || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('abdomen', v)}
-                    placeholder="تفاصيل البطن، الكبد، الطحال، أو الألم..."
-                    baseFontSize={12}
-                  />
-                </div>
+            {!isPrintOnly && (
+              <div className="flex items-center gap-1.5 print:hidden">
+                <button
+                  type="button"
+                  onClick={applyNormalExam}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#0B7B5E] hover:bg-[#09634C] text-white text-[11px] font-black cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>فحص طبيعي ✓</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDetailedExam((v) => !v)}
+                  className="px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 text-[11px] font-bold text-emerald-800 cursor-pointer"
+                >
+                  {showDetailedExam ? 'إخفاء التفاصيل ▲' : '+ CVS / AVF / CNS'}
+                </button>
               </div>
+            )}
+          </div>
 
-              {/* العمود الأوسط: صورة الشخص التفاعلية + القلم + علامة الكلى */}
-              <div className="flex justify-center">
-                <BodyExaminationDiagram
-                  drawing={internalMed.systemic.bodyDrawing}
-                  onSaveDrawing={(dataUrl) => setSystemic('bodyDrawing', dataUrl)}
-                  drawingHistory={internalMed.systemic.bodyDrawingHistory || []}
-                  onAddSnapshot={(snapshot) =>
-                    setSystemic('bodyDrawingHistory', [
-                      ...(internalMed.systemic.bodyDrawingHistory || []),
-                      snapshot,
-                    ])
-                  }
-                  markedKidneys={internalMed.systemic.markedKidneys}
-                  onToggleKidney={(side) => {
-                    const cur = internalMed.systemic.markedKidneys || {};
-                    setSystemic('markedKidneys', { ...cur, [side]: !cur[side] });
-                  }}
+          {/* شبكة الفحص الإكلينيكي المنظمة: اليمين (الرأس/الصدر/البطن) — الوسط (الصورة الواقعية) — الشمال (الإيدين/الرجلين/الكلى) */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px_minmax(0,1fr)] gap-3 items-stretch">
+            {/* العمود الأيمن (في RTL): الرأس + الصدر + البطن */}
+            <div className="flex flex-col justify-between gap-2.5">
+              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                    <span>الرأس والرقبة</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">Head &amp; Neck</span>
+                </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.head || ''}
                   readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('head', v)}
+                  placeholder="الوجه، العينين، الشحوب، الجفون، وأوردة الرقبة (JVP)..."
+                  baseFontSize={12}
                 />
               </div>
 
-              {/* العمود الأيسر (في RTL): الإيدين + الرجلين + ملاحظات الكلى */}
-              <div className="space-y-2">
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-emerald-950 block">
-                    الإيدين / الأطراف العلوية (Arms &amp; Hands):
+              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <span>الصدر والقلب</span>
                   </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.arms || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('arms', v)}
-                    placeholder="تفاصيل الإيدين، النبض، التورم، أو الوصلة الشريانية..."
-                    baseFontSize={12}
-                  />
+                  <span className="text-[10px] font-bold text-slate-400">Chest &amp; CVS</span>
                 </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.chest || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('chest', v)}
+                  placeholder="دخول الهواء، التنفس، الكريبتيشن، وأصوات القلب..."
+                  baseFontSize={12}
+                />
+              </div>
 
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-emerald-950 block">
-                    الرجلين / الأطراف السفلية (Legs &amp; Feet):
+              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                    <span>البطن</span>
                   </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.legs || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('legs', v)}
-                    placeholder="تفاصيل الرجلين، التورم، النبض، أو القدم السكري..."
-                    baseFontSize={12}
-                  />
+                  <span className="text-[10px] font-bold text-slate-400">Abdomen</span>
                 </div>
-
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-rose-900 block">
-                    ملاحظات الكلى بالفحص (Kidneys Exam):
-                  </span>
-                  <PaperTextarea
-                    rows={2}
-                    value={internalMed.systemic.kidneysNotes || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('kidneysNotes', v)}
-                    placeholder="ألم بالجنب، Renal angle tenderness..."
-                    baseFontSize={12}
-                  />
-                </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.abdomen || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('abdomen', v)}
+                  placeholder="ليونة البطن، الكبد، الطحال، الاستسقاء، أو مواضع الألم..."
+                  baseFontSize={12}
+                />
               </div>
             </div>
 
-            <div className="space-y-0.5">
-              <span className="text-[10.5px] font-black text-slate-600 block">
-                ملخص الفحص الإكلينيكي العام:
-              </span>
-              <PaperTextarea
-                rows={1}
-                value={internalMed.systemic.clinicalExamSummary || ''}
+            {/* العمود الأوسط: صورة الجسم التشريحية الواقعية + الرسم + علامة الكلى */}
+            <div className="flex justify-center">
+              <BodyExaminationDiagram
+                drawing={internalMed.systemic.bodyDrawing}
+                onSaveDrawing={(dataUrl) => setSystemic('bodyDrawing', dataUrl)}
+                drawingHistory={internalMed.systemic.bodyDrawingHistory || []}
+                onAddSnapshot={(snapshot) =>
+                  setSystemic('bodyDrawingHistory', [
+                    ...(internalMed.systemic.bodyDrawingHistory || []),
+                    snapshot,
+                  ])
+                }
+                markedKidneys={internalMed.systemic.markedKidneys}
+                onToggleKidney={(side) => {
+                  const cur = internalMed.systemic.markedKidneys || {};
+                  setSystemic('markedKidneys', { ...cur, [side]: !cur[side] });
+                }}
                 readOnly={isPrintOnly}
-                onChange={(val) => setSystemic('clinicalExamSummary', val)}
-                placeholder="ملخص الفحص الإكلينيكي العام (أو اضغط فحص طبيعي ✓)..."
               />
             </div>
 
-            {showDetailedExam && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs">
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">القلب تفصيلاً (CVS):</span>
-                  <PaperTextarea
-                    rows={1}
-                    value={internalMed.systemic.cvs || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('cvs', v)}
-                    placeholder="S1/S2, murmurs..."
-                    baseFontSize={12}
-                  />
+            {/* العمود الأيسر (في RTL): الإيدين + الرجلين + ملاحظات الكلى */}
+            <div className="flex flex-col justify-between gap-2.5">
+              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span>الإيدين (الأطراف العلوية)</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">Arms &amp; Hands</span>
                 </div>
-                <div className="space-y-0.5">
-                  <span className="text-[10.5px] font-black text-slate-700 block">الوصلة الوعائية والأعصاب (AVF / CNS):</span>
-                  <PaperTextarea
-                    rows={1}
-                    value={internalMed.systemic.avfExam || ''}
-                    readOnly={isPrintOnly}
-                    onChange={(v) => setSystemic('avfExam', v)}
-                    placeholder="AVF Thrill & Bruit / Foot..."
-                    baseFontSize={12}
-                  />
-                </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.arms || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('arms', v)}
+                  placeholder="النبض الطرفي، التورم، الارتعاش، أو الوصلة الشريانية (AVF)..."
+                  baseFontSize={12}
+                />
               </div>
-            )}
+
+              <div className="flex-1 rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
+                    <span>الرجلين (الأطراف السفلية)</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">Legs &amp; Feet</span>
+                </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.legs || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('legs', v)}
+                  placeholder="تورم القدمين، النبض الطرفي، الأعصاب، أو القدم السكري..."
+                  baseFontSize={12}
+                />
+              </div>
+
+              <div className="flex-1 rounded-xl border border-rose-200/90 bg-rose-50/35 p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-rose-950">
+                    <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
+                    <span>فحص الكلى والجنبين</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-rose-400">Renal Angles</span>
+                </div>
+                <PaperTextarea
+                  rows={2}
+                  value={internalMed.systemic.kidneysNotes || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('kidneysNotes', v)}
+                  placeholder="ألم الجنب الأيمن أو الأيسر، Renal angle tenderness..."
+                  baseFontSize={12}
+                />
+              </div>
+            </div>
           </div>
 
-          {/* التحاليل الأساسية (Indigo) */}
-          <div
-            id="section-labs"
-            className="pt-2.5 border-t border-slate-100 border-s-4 border-s-indigo-600 ps-2.5 -ms-0.5 space-y-2 scroll-mt-24"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
-                  <FlaskConical className="w-3.5 h-3.5 text-indigo-600 print:hidden" />
-                  <span className="text-xs font-black">
-                    التحاليل ({isAddedNowMode ? 'البيانات الآن' : 'البيانات الحالية'})
-                  </span>
-                </span>
-                {egfrResult && (
-                  <span
-                    className={`text-[10.5px] font-black px-2 py-0.5 rounded-full border ${egfrResult.badgeClass}`}
-                  >
-                    eGFR {egfrResult.egfr} · {egfrResult.stage}
-                  </span>
-                )}
-                {albuminuriaStage && (
-                  <span
-                    className={`text-[10.5px] font-black px-2 py-0.5 rounded-full border ${albuminuriaStage.badgeClass}`}
-                  >
-                    {albuminuriaStage.stage}
-                  </span>
-                )}
-              </div>
-
-              {!isPrintOnly && (
-                <div className="flex items-center gap-1.5 flex-wrap print:hidden">
-                  <button
-                    type="button"
-                    onClick={handleAddNewLabsEntry}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer"
-                    title="حفظ أرقام التحاليل الحالية بالتاريخ وإدخال تحاليل جديدة الآن"
-                  >
-                    <Plus className="w-3 h-3 stroke-[2.5]" />
-                    <span>+ تحاليل جديدة بالتاريخ</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowExtraLabs((v) => !v)}
-                    className="text-[11px] font-bold text-slate-500 hover:text-indigo-700 cursor-pointer"
-                  >
-                    {showExtraLabs ? 'أقل ▲' : '+ باقي التحاليل'}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              <MetricBox
-                inputRef={creatinineInputRef}
-                label="Creatinine"
-                unit="mg/dL"
-                hint={
-                  latestPriorLabs?.creatinine
-                    ? `السابق: ${latestPriorLabs.creatinine}`
-                    : undefined
-                }
-                value={internalMed.labs.creatinine}
-                onChange={(v) => setLab('creatinine', v)}
-                placeholder="0.9"
-                highlight={Number(internalMed.labs.creatinine) > 1.3}
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="Urea / BUN"
-                unit="mg/dL"
-                hint={latestPriorLabs?.urea ? `السابق: ${latestPriorLabs.urea}` : undefined}
-                value={internalMed.labs.urea}
-                onChange={(v) => setLab('urea', v)}
-                placeholder="30"
-                highlight={Number(internalMed.labs.urea) > 45}
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="K+"
-                unit="mEq/L"
-                hint={latestPriorLabs?.k ? `السابق: ${latestPriorLabs.k}` : undefined}
-                value={internalMed.labs.k}
-                onChange={(v) => setLab('k', v)}
-                placeholder="4.2"
-                highlight={
-                  Boolean(internalMed.labs.k) &&
-                  (Number(internalMed.labs.k) >= 5.2 || Number(internalMed.labs.k) < 3.5)
-                }
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="Hb"
-                unit="g/dL"
-                hint={latestPriorLabs?.hb ? `السابق: ${latestPriorLabs.hb}` : undefined}
-                value={internalMed.labs.hb}
-                onChange={(v) => setLab('hb', v)}
-                placeholder="12.5"
-                highlight={Boolean(internalMed.labs.hb) && Number(internalMed.labs.hb) < 11}
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="HbA1c"
-                unit="%"
-                hint={latestPriorLabs?.hba1c ? `السابق: ${latestPriorLabs.hba1c}` : undefined}
-                value={internalMed.labs.hba1c}
-                onChange={(v) => setLab('hba1c', v)}
-                placeholder="6.5"
-                highlight={Number(internalMed.labs.hba1c) >= 7}
-                readOnly={isPrintOnly}
-              />
-              <MetricBox
-                label="Urine ACR"
-                unit="mg/g"
-                hint={latestPriorLabs?.acr ? `السابق: ${latestPriorLabs.acr}` : undefined}
-                value={internalMed.labs.acr || internalMed.labs.urineProtein}
-                onChange={(v) => setLab('acr', v)}
-                placeholder="< 30"
-                readOnly={isPrintOnly}
-              />
-            </div>
-
-            {showExtraLabs && (
-              <div className="space-y-2 pt-1.5 border-t border-slate-100">
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  <MetricBox label="Na+" unit="mEq/L" value={internalMed.labs.na} onChange={(v) => setLab('na', v)} placeholder="138" readOnly={isPrintOnly} />
-                  <MetricBox label="Ca++" unit="mg/dL" value={internalMed.labs.ca} onChange={(v) => setLab('ca', v)} placeholder="9.2" readOnly={isPrintOnly} />
-                  <MetricBox label="PO4" unit="mg/dL" value={internalMed.labs.po4} onChange={(v) => setLab('po4', v)} placeholder="3.8" readOnly={isPrintOnly} />
-                  <MetricBox label="Uric Acid" unit="mg/dL" value={internalMed.labs.uricAcid} onChange={(v) => setLab('uricAcid', v)} placeholder="5.5" readOnly={isPrintOnly} />
-                  <MetricBox label="HCO3" unit="mEq/L" value={internalMed.labs.hco3} onChange={(v) => setLab('hco3', v)} placeholder="24" readOnly={isPrintOnly} />
-                  <MetricBox label="PTH" unit="pg/mL" value={internalMed.labs.pth} onChange={(v) => setLab('pth', v)} placeholder="45" readOnly={isPrintOnly} />
-                  <MetricBox label="Vit D" unit="ng/mL" value={internalMed.labs.vitD} onChange={(v) => setLab('vitD', v)} placeholder="32" readOnly={isPrintOnly} />
-                  <MetricBox label="Ferritin" value={internalMed.labs.ferritin} onChange={(v) => setLab('ferritin', v)} placeholder="150" readOnly={isPrintOnly} />
-                  <MetricBox label="ALT / AST" value={internalMed.labs.alt} onChange={(v) => setLab('alt', v)} placeholder="25/24" readOnly={isPrintOnly} />
-                  <MetricBox label="Albumin" unit="g/dL" value={internalMed.labs.albumin} onChange={(v) => setLab('albumin', v)} placeholder="4.0" readOnly={isPrintOnly} />
-                  <MetricBox label="LDL / TG" value={internalMed.labs.ldl} onChange={(v) => setLab('ldl', v)} placeholder="100" readOnly={isPrintOnly} />
-                  <MetricBox label="Pus / RBC" value={internalMed.labs.urinePus} onChange={(v) => setLab('urinePus', v)} placeholder="2-4" readOnly={isPrintOnly} />
-                </div>
-              </div>
-            )}
-
-            <div className="pt-1.5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-700">فحوصات حاضرة (Present):</span>
-                  {!isPrintOnly && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateInvList('presentList', [
-                          ...presentList,
-                          { id: 'p_' + Date.now(), name: '', revealed: '' },
-                        ])
-                      }
-                      className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer print:hidden"
-                    >
-                      + إضافة
-                    </button>
-                  )}
-                </div>
-                {presentList.map((item, idx) => (
-                  <div key={item.id || idx} className="grid grid-cols-2 gap-1.5">
-                    <label className="flex flex-col gap-0.5">
-                      <span className="text-[10px] font-black text-slate-600">اسم الفحص:</span>
-                      <input
-                        type="text"
-                        value={item.name || ''}
-                        onChange={(e) => {
-                          const next = [...presentList];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          updateInvList('presentList', next);
-                        }}
-                        placeholder="اسم الفحص..."
-                        readOnly={isPrintOnly}
-                        className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-0.5">
-                      <span className="text-[10px] font-black text-slate-600">النتيجة:</span>
-                      <input
-                        type="text"
-                        value={item.revealed || ''}
-                        onChange={(e) => {
-                          const next = [...presentList];
-                          next[idx] = { ...next[idx], revealed: e.target.value };
-                          updateInvList('presentList', next);
-                        }}
-                        placeholder="النتيجة..."
-                        readOnly={isPrintOnly}
-                        className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold focus:outline-none focus:border-indigo-500"
-                      />
-                    </label>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/25 p-2 print:border-0 print:bg-transparent print:p-0">
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-black text-indigo-950">
-                      فحوصات مطلوبة (Need):
-                    </span>
-                    {!isPrintOnly && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#0B7B5E] border border-emerald-200 print:hidden">
-                        تتحول تلقائياً لظهر الروشتة ({nonEmptyNeedLabs.length})
-                      </span>
-                    )}
-                  </div>
-                  {!isPrintOnly && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateInvList('needList', [
-                          ...needList,
-                          { id: 'n_' + Date.now(), name: '', revealed: '' },
-                        ])
-                      }
-                      className="text-[11px] font-bold text-[#0B7B5E] cursor-pointer print:hidden"
-                    >
-                      + إضافة خانة
-                    </button>
-                  )}
-                </div>
-
-                {!isPrintOnly && (
-                  <div className="space-y-1 print:hidden">
-                    <div className="flex flex-wrap gap-1">
-                      {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
-                        <button
-                          key={panel.id}
-                          type="button"
-                          onClick={() =>
-                            onChange((prev) => ({
-                              ...prev,
-                              investigations: addRequestedLabPanel(
-                                prev.investigations,
-                                panel.labs
-                              ),
-                            }))
-                          }
-                          title={panel.labs.join(' + ')}
-                          className="px-2 py-0.5 rounded-lg bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-[10px] font-black transition-colors cursor-pointer"
-                        >
-                          + {panel.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {QUICK_REQUESTED_LAB_SHORTCUTS.map((sc) => {
-                        const isSelected = selectedNeedLabKeys.has(
-                          normalizeLabName(sc.value)
-                        );
-                        return (
-                          <button
-                            key={sc.id}
-                            type="button"
-                            onClick={() =>
-                              onChange((prev) => ({
-                                ...prev,
-                                investigations: toggleRequestedLab(
-                                  prev.investigations,
-                                  sc.value
-                                ),
-                              }))
-                            }
-                            title={`${sc.value} — ${sc.hintAr}`}
-                            className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-bold transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#0B7B5E] text-white border-[#0B7B5E] shadow-2xs'
-                                : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {isSelected ? '✓ ' : '+ '}
-                            {sc.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1">
-                  {(isPrintOnly ? nonEmptyNeedLabs : needList).map((item, idx) => (
-                    <div key={item.id || idx} className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-black text-indigo-800 font-mono w-5 text-center shrink-0">
-                        {idx + 1}.
-                      </span>
-                      <input
-                        type="text"
-                        dir="auto"
-                        value={item.name || ''}
-                        onChange={(e) => {
-                          const next = [...needList];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          updateInvList('needList', next);
-                        }}
-                        placeholder="اسم الفحص المطلوب (يُطبع في ظهر الروشتة)..."
-                        readOnly={isPrintOnly}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-bold text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
-                      />
-                      {!isPrintOnly && (needList.length > 1 || Boolean(item.name?.trim())) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = needList.filter((_, i) => i !== idx);
-                            updateInvList('needList', next);
-                          }}
-                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer print:hidden"
-                          title="حذف الفحص"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* جدول التحاليل السابقة بالتاريخ (ملموم: تحاليل فقط بدون تكرار) */}
-            {labsHistoryRows.length > 0 && (
-              <div className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right border-collapse text-[11px]">
-                    <thead>
-                      <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
-                        <th className="py-1 px-2 whitespace-nowrap">التاريخ / الحالة</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">Creat (eGFR)</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">Hb</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
-                        <th className="py-1 px-2 whitespace-nowrap text-center">ACR</th>
-                        <th className="py-1 px-2 whitespace-nowrap">أخرى</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-indigo-100/70">
-                      <tr className="bg-emerald-50/75 font-bold">
-                        <td className="py-1 px-2 whitespace-nowrap">
-                          <span className="px-1.5 py-0.2 rounded bg-[#0B7B5E] text-white text-[10px] font-black me-1">
-                            {isAddedNowMode ? 'البيانات الآن' : 'الحالية'}
-                          </span>
-                          <span dir="ltr" className="font-mono font-black text-emerald-950">
-                            {activeEntryDate}
-                          </span>
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.creatinine
-                            ? `${internalMed.labs.creatinine}${egfrResult ? ` (${egfrResult.egfr})` : ''}`
-                            : '—'}
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.urea || '—'}
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.k || '—'}
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.hb || '—'}
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.hba1c || '—'}
-                        </td>
-                        <td dir="ltr" className="py-1 px-2 text-center font-mono">
-                          {internalMed.labs.acr || internalMed.labs.urineProtein || '—'}
-                        </td>
-                        <td className="py-1 px-2 text-[10px]">
-                          {(() => {
-                            const extras = extractExtraLabList(internalMed.labs);
-                            return extras.length > 0
-                              ? extras.map((x) => `${x.label}: ${x.value}`).join(' · ')
-                              : '—';
-                          })()}
-                        </td>
-                      </tr>
-
-                      {labsHistoryRows.map((row) => {
-                        const rowEgfr = row.labs.creatinine
-                          ? calculateEgfrCkdEpi2021(
-                              row.labs.creatinine,
-                              patient?.age,
-                              patient?.gender
-                            )
-                          : null;
-                        const rowExtras = extractExtraLabList(row.labs);
-                        return (
-                          <tr key={row.id} className="bg-white">
-                            <td className="py-1 px-2 whitespace-nowrap">
-                              <div className="flex items-center gap-1">
-                                <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-black text-slate-700">
-                                  {row.badgeText}
-                                </span>
-                                {row.isEditableDate && !isPrintOnly ? (
-                                  <input
-                                    type="date"
-                                    dir="ltr"
-                                    value={row.date}
-                                    onChange={(e) =>
-                                      handleUpdateDatedEntryDate(row.id, e.target.value)
-                                    }
-                                    className="font-mono font-bold text-slate-700 bg-transparent focus:outline-none text-[11px]"
-                                  />
-                                ) : (
-                                  <span dir="ltr" className="font-mono font-bold text-slate-700">
-                                    {row.date || '—'}
-                                  </span>
-                                )}
-                                {row.isDeletable && !isPrintOnly && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteDatedEntry(row.id, row.date)}
-                                    className="text-slate-300 hover:text-rose-600 cursor-pointer print:hidden"
-                                    title="حذف"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.creatinine
-                                ? `${row.labs.creatinine}${rowEgfr ? ` (${rowEgfr.egfr})` : ''}`
-                                : '—'}
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.urea || '—'}
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.k || '—'}
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.hb || '—'}
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.hba1c || '—'}
-                            </td>
-                            <td dir="ltr" className="py-1 px-2 text-center font-mono font-bold">
-                              {row.labs.acr || row.labs.urineProtein || '—'}
-                            </td>
-                            <td className="py-1 px-2 text-[10px] font-bold text-slate-600">
-                              {rowExtras.length > 0
-                                ? rowExtras.map((x) => `${x.label}: ${x.value}`).join(' · ')
-                                : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+          <div className="pt-1 border-t border-slate-100 space-y-1">
+            <span className="text-[10.5px] font-black text-slate-600 block">
+              ملخص الفحص الإكلينيكي العام:
+            </span>
+            <PaperTextarea
+              rows={1}
+              value={internalMed.systemic.clinicalExamSummary || ''}
+              readOnly={isPrintOnly}
+              onChange={(val) => setSystemic('clinicalExamSummary', val)}
+              placeholder="ملخص الفحص الإكلينيكي العام (أو اضغط فحص طبيعي ✓)..."
+            />
           </div>
+
+          {showDetailedExam && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs">
+              <div className="space-y-0.5">
+                <span className="text-[10.5px] font-black text-slate-700 block">القلب تفصيلاً (CVS):</span>
+                <PaperTextarea
+                  rows={1}
+                  value={internalMed.systemic.cvs || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('cvs', v)}
+                  placeholder="S1/S2, murmurs..."
+                  baseFontSize={12}
+                />
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-[10.5px] font-black text-slate-700 block">الوصلة الوعائية والأعصاب (AVF / CNS):</span>
+                <PaperTextarea
+                  rows={1}
+                  value={internalMed.systemic.avfExam || ''}
+                  readOnly={isPrintOnly}
+                  onChange={(v) => setSystemic('avfExam', v)}
+                  placeholder="AVF Thrill & Bruit / Foot..."
+                  baseFontSize={12}
+                />
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ============================================================== */}
-        {/* 3. السونار المباشر وتقرير السونار (Cyan)                        */}
+        {/* 4. السونار المباشر وتقرير السونار (Cyan)                        */}
         {/* ============================================================== */}
         <section
           id="section-sonar"
@@ -2895,7 +2993,7 @@ export function EntPaperSheet({
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-950">
               <Waves className="w-3.5 h-3.5 text-cyan-600 print:hidden" />
               <h2 className="text-xs font-black">
-                3. السونار وتقرير الموجات الصوتية
+                4. السونار وتقرير الموجات الصوتية
               </h2>
             </span>
 
@@ -3082,7 +3180,7 @@ export function EntPaperSheet({
         </section>
 
         {/* ============================================================== */}
-        {/* 4. التشخيص وخطة العلاج والأدوية (Purple)                       */}
+        {/* 5. التشخيص وخطة العلاج والأدوية (Purple)                       */}
         {/* ============================================================== */}
         <section
           id="section-diagnosis"
@@ -3093,7 +3191,7 @@ export function EntPaperSheet({
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-950">
                 <FileText className="w-3.5 h-3.5 text-purple-600 print:hidden" />
                 <h2 className="text-xs font-black">
-                  4. التشخيص والعلاج ({isAddedNowMode ? 'البيانات الآن' : 'الزيارة الحالية'})
+                  5. التشخيص والعلاج ({isAddedNowMode ? 'البيانات الآن' : 'الزيارة الحالية'})
                 </h2>
               </span>
               {!isPrintOnly && (
@@ -3173,7 +3271,7 @@ export function EntPaperSheet({
         </section>
 
         {/* ============================================================== */}
-        {/* 5. سجل الزيارات الكامل الملموم (Amber)                         */}
+        {/* 6. سجل الزيارات الكامل الملموم (Amber)                         */}
         {/* ============================================================== */}
         <section
           id="section-visits"
@@ -3183,7 +3281,7 @@ export function EntPaperSheet({
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
               <CalendarClock className="w-3.5 h-3.5 text-amber-700 print:hidden" />
               <h2 className="text-xs font-black">
-                5. سجل المريض الكامل بالتاريخ ({unifiedHistoryCards.length})
+                6. سجل المريض الكامل بالتاريخ ({unifiedHistoryCards.length})
               </h2>
             </span>
 

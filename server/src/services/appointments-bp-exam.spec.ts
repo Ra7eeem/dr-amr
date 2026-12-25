@@ -200,6 +200,9 @@ describe('Reception Blood Pressure Sync & Body/Kidney Examination Persistence', 
     expect(prevVisit.ultrasound?.ltKidney?.summary).toBe('Normal size and echogenicity, no stones');
 
     // 8. حجز بدون ضغط ثم فتح صفحة الكشف، وبعدها يقيس الريسبشن الضغط لاحقاً -> يجب أن يسمّع فوراً في الزيارة
+    await AppointmentsService.transition(appt2.id, 'finish-exam', { id: doctor.id, role: 'DOCTOR' });
+    await AppointmentsService.checkout(appt2.id, { method: 'CASH', amount: 0 }, { id: doctor.id });
+
     const receptionUser = await User.create({
       name: `موظف استقبال ${suffix}`,
       username: `test_rec_${suffix}`,
