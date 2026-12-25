@@ -2712,12 +2712,12 @@ export function EntPaperSheet({
           id="section-labs"
           className="bg-white rounded-2xl border border-indigo-200/80 border-s-4 border-s-indigo-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
         >
-          <div dir="ltr" className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
                 <FlaskConical className="w-3.5 h-3.5 text-indigo-600 print:hidden" />
                 <h2 className="text-xs font-black">
-                  2. Laboratory Investigations ({isAddedNowMode ? 'New Entry' : 'Current Visit'})
+                  2. التحاليل الطبية ووظائف الكلى ({isAddedNowMode ? 'إضافة جديدة الآن' : 'الزيارة الحالية'})
                 </h2>
               </span>
               {egfrResult && (
@@ -2742,10 +2742,10 @@ export function EntPaperSheet({
                   type="button"
                   onClick={handleAddNewLabsEntry}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer"
-                  title="Archive current lab values with date and enter new labs"
+                  title="حفظ أرقام التحاليل الحالية بالتاريخ وإدخال تحاليل جديدة الآن"
                 >
                   <Plus className="w-3 h-3 stroke-[2.5]" />
-                  <span>New Dated Lab Entry</span>
+                  <span>+ تحاليل جديدة بالتاريخ</span>
                 </button>
 
                 <button
@@ -2754,8 +2754,8 @@ export function EntPaperSheet({
                   className="px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-[11px] font-bold text-slate-600 hover:text-indigo-700 cursor-pointer"
                 >
                   {showExtraLabs
-                    ? 'Hide Additional Labs ▲'
-                    : '+ Additional Labs (Uric / LFT / Ca2+ / iPTH)'}
+                    ? 'إخفاء باقي التحاليل ▲'
+                    : '+ باقي التحاليل (Uric / LFT / Ca2+ / iPTH)'}
                 </button>
               </div>
             )}
@@ -2908,21 +2908,21 @@ export function EntPaperSheet({
                 <table className="w-full text-left border-collapse text-[11px]">
                   <thead>
                     <tr className="bg-indigo-50/80 border-b border-indigo-100 text-indigo-950 font-black">
-                      <th className="py-1 px-2 whitespace-nowrap">Date / Status</th>
+                      <th className="py-1 px-2 whitespace-nowrap">التاريخ / الحالة</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Creat (eGFR)</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Urea</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">K+</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">Hb</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">HbA1c</th>
                       <th className="py-1 px-2 whitespace-nowrap text-center">uACR</th>
-                      <th className="py-1 px-2 whitespace-nowrap">Other / C&amp;S</th>
+                      <th className="py-1 px-2 whitespace-nowrap">أخرى / المزارع</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-indigo-100/70">
                     <tr className="bg-emerald-50/75 font-bold">
                       <td className="py-1 px-2 whitespace-nowrap">
                         <span className="px-1.5 py-0.2 rounded bg-[#0B7B5E] text-white text-[10px] font-black me-1">
-                          {isAddedNowMode ? 'New Entry' : 'Current'}
+                          {isAddedNowMode ? 'البيانات الآن' : 'الحالية'}
                         </span>
                         <span dir="ltr" className="font-mono font-black text-emerald-950">
                           {activeEntryDate}

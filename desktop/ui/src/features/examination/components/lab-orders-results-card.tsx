@@ -234,18 +234,18 @@ const LabCombobox = React.memo(function LabCombobox({
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Plus className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
                 <span className="truncate">
-                  Add lab test: <span className="font-mono">&ldquo;{trimmed}&rdquo;</span>
+                  إضافة تحليل جديد: <span className="font-mono">&ldquo;{trimmed}&rdquo;</span>
                 </span>
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-700 text-white shrink-0">
-                Save
+                حفظ دائم
               </span>
             </button>
           )}
 
           {filtered.length === 0 && !showAddNew && (
             <div className="px-3 py-2 text-xs text-slate-400 text-center">
-              No matching lab tests — type a name to save it automatically
+              لا توجد تحاليل مطابقة — اكتب اسم التحليل لإضافته وحفظه تلقائياً
             </div>
           )}
 
@@ -670,8 +670,8 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
 
   return (
     <div
-      dir="ltr"
-      className="rounded-xl border border-indigo-200/90 bg-indigo-50/20 overflow-visible text-left print:hidden"
+      dir="rtl"
+      className="rounded-xl border border-indigo-200/90 bg-indigo-50/20 overflow-visible text-right print:hidden"
     >
       {/* Header Bar */}
       <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -679,45 +679,45 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
           type="button"
           onClick={() => setIsOpen((v) => !v)}
           aria-expanded={isOpen}
-          className="flex-1 min-w-0 flex items-center gap-2 flex-wrap text-left cursor-pointer"
+          className="flex-1 min-w-0 flex items-center gap-2 flex-wrap text-right cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5 font-black text-indigo-950 shrink-0">
             <FlaskConical className="w-3.5 h-3.5 text-indigo-700" />
-            <span>Lab Orders &amp; Results</span>
+            <span>التحاليل المطلوبة وكتابة النتائج</span>
           </span>
           <span className="px-2 py-0.5 rounded-full bg-indigo-100/80 text-indigo-900 border border-indigo-200 text-[10px] font-bold shrink-0">
-            Present &amp; Requested (Rx Back)
+            تُطبع في ظهر الروشتة وتظهر الزيارة الجاية
           </span>
 
           {unansweredPendingCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 text-[10.5px] font-black">
               <ClipboardList className="w-3 h-3" />
-              <span>Pending Results: {unansweredPendingCount}</span>
+              <span>تحاليل في انتظار النتيجة: {unansweredPendingCount}</span>
             </span>
           )}
 
           {presentList.filter(hasLabResultContent).length > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-300 text-[10px] font-black">
-              Results: {presentList.filter(hasLabResultContent).length}
+              نتائج مسجلة: {presentList.filter(hasLabResultContent).length}
             </span>
           )}
 
           {needList.length > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-900 border border-indigo-300 text-[10px] font-black">
-              Ordered: {needList.length}
+              مطلوبة اليوم: {needList.length}
             </span>
           )}
 
           {historyLabResults.length > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-black">
               <History className="w-3 h-3" />
-              <span>History: {historyLabResults.length}</span>
+              <span>السجل السابق: {historyLabResults.length}</span>
             </span>
           )}
 
           {!hasAnyContent && (
             <span className="text-[10.5px] font-bold text-slate-400">
-              (Request labs for Rx back page · Enter results on follow-up visit)
+              (اطلب تحاليل للزيارة الجاية · واكتب نتائج التحاليل المطلوبة هنا)
             </span>
           )}
         </button>
@@ -727,7 +727,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
           onClick={() => setIsOpen((v) => !v)}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-[11px] font-bold text-indigo-800 cursor-pointer shrink-0"
         >
-          <span>{isOpen ? 'Collapse' : 'Open'}</span>
+          <span>{isOpen ? 'إغلاق' : 'فتح'}</span>
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
@@ -742,16 +742,16 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
           {/* A. Previously Requested Labs — Auto-Prompted to Enter Results  */}
           {/* ============================================================== */}
           {pendingPreviousLabOrders.length > 0 && (
-            <div className="rounded-xl border border-amber-300/80 bg-amber-50/40 p-2.5 space-y-2">
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/50 p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-black text-amber-950 text-xs">
-                  <ClipboardList className="w-3.5 h-3.5 text-amber-700" />
+                  <ClipboardList className="w-4 h-4 text-amber-700" />
                   <span>
-                    Previously Requested Labs ({pendingPreviousLabOrders.length}) — Enter Results
+                    تحاليل كنت طالبها في الزيارة السابقة ({pendingPreviousLabOrders.length}) — اكتب النتيجة هنا:
                   </span>
                 </span>
-                <span className="text-[10px] font-bold text-amber-800">
-                  Type result value/summary or upload lab report PDF/image
+                <span className="text-[10.5px] font-bold text-amber-800">
+                  اكتب نتيجة كل تحليل في الخانة اللي تحته أو ارفع صورة/PDF التقرير
                 </span>
               </div>
 
@@ -772,28 +772,28 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-black text-slate-950 text-xs">
+                          <span dir="ltr" className="font-mono font-black text-slate-950 text-xs">
                             {pending.item.name}
                           </span>
                           <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold">
-                            Ordered Visit #{pending.visitNumber} ·{' '}
+                            مطلوب في زيارة #{pending.visitNumber} ·{' '}
                             {pending.item.date || pending.visitDate}
                           </span>
                           {isFilled && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black">
                               <CheckCircle2 className="w-3 h-3" />
-                              <span>Recorded</span>
+                              <span>تم تسجيل النتيجة ✓</span>
                             </span>
                           )}
                         </div>
 
-                        <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black cursor-pointer shrink-0">
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black cursor-pointer shrink-0">
                           {uploadingKey === uploadKey ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
                             <Upload className="w-3 h-3" />
                           )}
-                          <span>Upload Report</span>
+                          <span>رفع صورة / PDF</span>
                           <input
                             type="file"
                             multiple
@@ -823,7 +823,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                             revealed: e.target.value,
                           }))
                         }
-                        placeholder={`Enter result for ${pending.item.name}...`}
+                        placeholder={`اكتب نتيجة تحليل ${pending.item.name} هنا...`}
                         className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono font-bold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-indigo-600"
                       />
 
@@ -846,7 +846,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-black text-slate-700">
-                Present Lab Results (Additional Labs Brought by Patient)
+                نتائج تحاليل إضافية (جابها المريض بدون ما تكون مطلوبة قبل كده):
               </span>
               <button
                 type="button"
@@ -854,7 +854,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
               >
                 <Plus className="w-3 h-3 stroke-[2.5]" />
-                <span>Add Lab Result</span>
+                <span>إضافة نتيجة تحليل</span>
               </button>
             </div>
 
@@ -869,7 +869,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                     onSubmitLab={handleAddStandalonePresent}
                     onDeleteCustom={(val) => setCustomLabs(removeCustomLabTest(val))}
                     options={labOptions}
-                    placeholder="Type lab name to filter or add new (e.g. CBC, Ferritin, TSH)..."
+                    placeholder="اكتب اسم التحليل للبحث أو إضافة تحليل جديد (مثل CBC, Ferritin, TSH)..."
                   />
                 </div>
                 <div className="md:col-span-3 flex items-center gap-1.5">
@@ -879,7 +879,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                     onClick={() => handleAddStandalonePresent(presentQuery)}
                     className="flex-1 h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black cursor-pointer disabled:cursor-not-allowed"
                   >
-                    + Add
+                    + إضافة
                   </button>
                   <button
                     type="button"
@@ -889,7 +889,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                     }}
                     className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold cursor-pointer"
                   >
-                    Cancel
+                    إلغاء
                   </button>
                 </div>
               </div>
@@ -907,6 +907,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-1.5 items-center">
                         <input
                           type="text"
+                          dir="ltr"
                           value={item.name}
                           onChange={(e) =>
                             updatePresentList((cur) =>
@@ -920,7 +921,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                               setCustomLabs(saveCustomLabTest(e.target.value));
                             }
                           }}
-                          placeholder="Lab Test Name..."
+                          placeholder="اسم التحليل..."
                           className="md:col-span-5 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono font-black text-slate-900 focus:outline-none focus:border-emerald-600"
                         />
                         <input
@@ -934,20 +935,20 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                               )
                             )
                           }
-                          placeholder="Result value / summary..."
+                          placeholder="اكتب نتيجة التحليل هنا..."
                           className="md:col-span-5 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-600"
                         />
                         <div className="md:col-span-2 flex items-center justify-end gap-1">
                           <label
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black cursor-pointer"
-                            title="Upload PDF/Image"
+                            title="رفع صورة أو PDF"
                           >
                             {uploadingKey === uploadKey ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
                               <Upload className="w-3 h-3" />
                             )}
-                            <span>File</span>
+                            <span>ملف</span>
                             <input
                               type="file"
                               multiple
@@ -977,7 +978,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                               updatePresentList((cur) => cur.filter((it) => it.id !== item.id))
                             }
                             className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="Delete result"
+                            title="حذف النتيجة"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1011,7 +1012,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
           <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-black text-indigo-950 text-xs">
-                Request Labs (Need — Printed on Rx Back Page &amp; Tracked Next Visit)
+                طلب تحاليل جديدة للمريض (تُطبع في ظهر الروشتة وتظهرلك الزيارة الجاية لكتابة نتيجتها):
               </span>
               <div className="flex flex-wrap gap-1">
                 {QUICK_REQUESTED_LAB_PANELS.map((panel) => (
@@ -1040,7 +1041,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                   onSubmitLab={handleAddRequestedLab}
                   onDeleteCustom={(val) => setCustomLabs(removeCustomLabTest(val))}
                   options={labOptions}
-                  placeholder="Type lab name to filter (e.g. CBC, KFT, iPTH) or add custom lab..."
+                  placeholder="اكتب اسم التحليل للبحث (مثل CBC, KFT, iPTH) أو أضف تحليلاً جديداً..."
                 />
               </div>
               <div className="md:col-span-2">
@@ -1051,13 +1052,13 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                   className="w-full h-9 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-black flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Request</span>
+                  <span>طلب تحليل</span>
                 </button>
               </div>
             </div>
 
             {/* Compact single row of Top 6 quick lab chips */}
-            <div className="flex flex-wrap items-center gap-1">
+            <div dir="ltr" className="flex flex-wrap items-center gap-1">
               {topQuickLabShortcuts.map((sc) => {
                 const isSelected = selectedNeedKeys.has(normalizeLabName(sc.value));
                 return (
@@ -1094,6 +1095,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                     </span>
                     <input
                       type="text"
+                      dir="ltr"
                       value={item.name}
                       onChange={(e) => handleUpdateNeedItem(item.id, { name: e.target.value })}
                       onBlur={(e) => {
@@ -1101,7 +1103,7 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                           setCustomLabs(saveCustomLabTest(e.target.value));
                         }
                       }}
-                      aria-label="Requested lab test name"
+                      aria-label="اسم التحليل المطلوب"
                       className="flex-1 min-w-[170px] font-mono font-bold text-xs text-slate-900 bg-transparent focus:outline-none focus:bg-slate-50 rounded px-1 py-0.5"
                     />
                     <input
@@ -1111,15 +1113,15 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                       onChange={(e) =>
                         handleUpdateNeedItem(item.id, { revealed: e.target.value })
                       }
-                      placeholder="Result (optional if done today)..."
-                      aria-label="Result for requested lab"
-                      className="w-44 sm:w-52 h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-mono font-bold text-emerald-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500"
+                      placeholder="النتيجة لو اتعملت النهاردة (اختياري)..."
+                      aria-label="نتيجة التحليل المطلوب"
+                      className="w-48 sm:w-56 h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-mono font-bold text-emerald-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500"
                     />
                     <button
                       type="button"
                       onClick={() => handleDeleteNeedItem(item.id)}
                       className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
-                      title="Remove requested lab"
+                      title="حذف التحليل المطلوب"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1137,10 +1139,10 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-700">
                   <History className="w-3.5 h-3.5 text-indigo-700" />
-                  <span>Previous Lab Results History ({historyLabResults.length})</span>
+                  <span>سجل نتائج التحاليل السابقة ({historyLabResults.length})</span>
                 </div>
                 <span className="text-[10px] font-bold text-slate-400">
-                  Click any entry to view full result &amp; files
+                  اضغط على أي تحليل لفتح التفاصيل والملفات
                 </span>
               </div>
 
@@ -1162,30 +1164,30 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                             }))
                           }
                           aria-expanded={expanded}
-                          className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap text-left cursor-pointer"
+                          className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap text-right cursor-pointer"
                         >
                           <ChevronDown
                             className={`w-3.5 h-3.5 text-indigo-700 shrink-0 transition-transform duration-150 ${
-                              expanded ? 'rotate-180' : '-rotate-90'
+                              expanded ? 'rotate-180' : 'rotate-90'
                             }`}
                           />
                           <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-black text-slate-700">
                             {row.badgeText}
                           </span>
-                          <span className="font-mono font-bold text-slate-600">
+                          <span dir="ltr" className="font-mono font-bold text-slate-600">
                             {row.item.date || row.date || '—'}
                           </span>
-                          <span className="font-mono font-black text-slate-950">
+                          <span dir="ltr" className="font-mono font-black text-slate-950">
                             {row.item.name}
                           </span>
                           {row.item.revealed && (
-                            <span className="font-mono font-bold text-emerald-800 truncate max-w-[260px]">
-                              = {row.item.revealed}
+                            <span dir="auto" className="font-mono font-bold text-emerald-800 truncate max-w-[260px]">
+                              ← النتيجة: {row.item.revealed}
                             </span>
                           )}
                           {attCount > 0 && (
                             <span className="px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-900 border border-indigo-200 text-[10px] font-black">
-                              {attCount} file{attCount > 1 ? 's' : ''}
+                              {attCount} ملف
                             </span>
                           )}
                         </button>
@@ -1200,14 +1202,14 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
                           }
                           className="px-2 py-0.5 rounded-md border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100 text-indigo-800 text-[10px] font-black cursor-pointer shrink-0"
                         >
-                          {expanded ? 'Hide Details' : 'Open Details'}
+                          {expanded ? 'إخفاء التفاصيل' : 'فتح التفاصيل'}
                         </button>
                       </div>
 
                       {expanded && (
                         <div className="px-3 py-2 border-t border-slate-100 bg-slate-50/60 space-y-1.5">
                           <div className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono font-bold text-slate-900 whitespace-pre-wrap">
-                            {row.item.revealed?.trim() || 'No text value — see attached files.'}
+                            {row.item.revealed?.trim() || 'لا توجد نتيجة مكتوبة — راجع الملفات المرفقة.'}
                           </div>
                           {renderAttachments(row.item.attachments)}
                         </div>
