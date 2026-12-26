@@ -67,6 +67,9 @@ const HOURS = [
 
 const INTERVAL_MINUTES = ['00', '15', '30', '45'];
 
+const isDoctorFinishedStatus = (status?: string) =>
+  status === 'COMPLETED' || status === 'DONE' || status === 'PENDING_CHECKOUT';
+
 export function CalendarDayGridView({
   date,
   dayName,
@@ -94,6 +97,16 @@ export function CalendarDayGridView({
   const [statusFilter, setStatusFilter] = useState<'all' | 'booked_only' | 'waiting_only' | 'available_only'>('all');
   // إظهار/إخفاء الساعات السابقة (الافتراضي: مخفية لتبدأ الشاشة من الساعة الحالية)
   const [showPastHours, setShowPastHours] = useState(false);
+  // في شاشة الدكتور: إخفاء الكشوفات المنتهية تلقائياً لتبقى الشاشة نظيفة مع زر لعرض كل مواعيد اليوم
+  const [showAllToday, setShowAllToday] = useState(!isDoctorView);
+
+  const handleToggleShowAllToday = () => {
+    setShowAllToday((prev) => {
+      const next = !prev;
+      setShowPastHours(next);
+      return next;
+    });
+  };
 
   // حساب معلومات اليوم
   const dayInfo = useMemo(() => {
@@ -244,28 +257,38 @@ export function CalendarDayGridView({
     return Array.from(map.values());
   }, [slots, appointments, queueItems, date, tr]);
 
+  // المواعيد الظاهرة في الشبكة والجدول (في شاشة الدكتور: نخفي الكشوفات المنتهية ما لم يطلب الدكتور عرض كل مواعيد اليوم)
+  const visibleDayAppointments = useMemo(() => {
+    if (isDoctorView && !showAllToday) {
+      return dayAppointments.filter((a) => !isDoctorFinishedStatus(a.status));
+    }
+    return dayAppointments;
+  }, [dayAppointments, isDoctorView, showAllToday]);
+
   // خريطة لتسريع البحث عن المواعيد في وقت محدد
   const apptsByExactTime = useMemo(() => {
     const m = new Map<string, any[]>();
-    dayAppointments.forEach((a) => {
+    visibleDayAppointments.forEach((a) => {
       const t = (a.startTime || '09:00').trim();
       const list = m.get(t) || [];
       list.push(a);
       m.set(t, list);
     });
     return m;
-  }, [dayAppointments]);
+  }, [visibleDayAppointments]);
 
   // إحصائيات سريعة لليوم
   const stats = useMemo(() => {
     const totalBooked = dayAppointments.length;
-    const completed = dayAppointments.filter((a) => a.status === 'COMPLETED' || a.status === 'DONE').length;
+    const completed = dayAppointments.filter((a) => isDoctorFinishedStatus(a.status)).length;
+    const activeCount = totalBooked - completed;
     const waiting = dayAppointments.filter((a) => a.status === 'WAITING' || a.status === 'IN_PROGRESS').length;
     const bookedOnly = dayAppointments.filter((a) => a.status === 'BOOKED' || a.status === 'CONFIRMED').length;
     const availableSlotsCount = slots.filter((s) => !s.isBooked).length;
     return {
       totalBooked,
       completed,
+      activeCount,
       waiting,
       bookedOnly,
       availableSlotsCount: Math.max(availableSlotsCount, 32 - totalBooked),
@@ -302,7 +325,7 @@ export function CalendarDayGridView({
     ];
 
     const allTimesSet = new Set(standardTimes);
-    dayAppointments.forEach((a) => {
+    visibleDayAppointments.forEach((a) => {
       if (a.startTime) allTimesSet.add(a.startTime);
     });
 
@@ -325,7 +348,7 @@ export function CalendarDayGridView({
         hasWaitingPatient,
       };
     });
-  }, [dayAppointments, apptsByExactTime, dayInfo.isToday, currentHourNum]);
+  }, [visibleDayAppointments, apptsByExactTime, dayInfo.isToday, currentHourNum]);
 
   // حساب عدد الفترات السابقة التي تم إخفاؤها
   const hiddenPastSlotsCount = useMemo(() => {
@@ -491,6 +514,50 @@ export function CalendarDayGridView({
             )}
           </div>
 
+          {/* زر خاص بشاشة الدكتور: عرض كل مواعيد اليوم (شامل المنتهية والساعات السابقة) أو العودة للحالات المتبقية فقط */}
+          {isDoctorView && (
+            <button
+              type="button"
+              onClick={handleToggleShowAllToday}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all border cursor-pointer shadow-2xs ${
+                showAllToday
+                  ? 'bg-[#074C3A] text-white border-[#074C3A] hover:bg-[#0B7B5E]'
+                  : 'bg-[#E3F5EE] hover:bg-[#D0EFE3] text-[#074C3A] border-[#B4DFCF]'
+              }`}
+              title={tr(
+                'عرض كل مواعيد اليوم بما فيها الكشوفات المنتهية أو إخفاء المنتهية',
+                'Show all appointments for today including completed exams, or hide completed ones'
+              )}
+            >
+              {showAllToday ? (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>
+                    {tr(
+                      `إخفاء الكشوفات المنتهية (${stats.completed})`,
+                      `Hide Completed (${stats.completed})`
+                    )}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5 text-[#0B7B5E]" />
+                  <span>
+                    {tr(
+                      `عرض كل مواعيد اليوم (${stats.totalBooked})`,
+                      `Show All Today (${stats.totalBooked})`
+                    )}
+                  </span>
+                  {stats.completed > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-white text-[#074C3A] text-[10px] font-mono font-black border border-[#B4DFCF]">
+                      +{stats.completed} {tr('منتهي', 'done')}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
+          )}
+
           {/* زر تبديل إظهار / إخفاء الساعات السابقة */}
           {dayInfo.isToday && hiddenPastSlotsCount > 0 && (
             <button
@@ -544,7 +611,9 @@ export function CalendarDayGridView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {tr(`الكل (${stats.totalBooked})`, `All (${stats.totalBooked})`)}
+              {isDoctorView && !showAllToday
+                ? tr(`المتبقية (${stats.activeCount})`, `Remaining (${stats.activeCount})`)
+                : tr(`الكل (${stats.totalBooked})`, `All (${stats.totalBooked})`)}
             </button>
             <button
               type="button"
@@ -566,7 +635,9 @@ export function CalendarDayGridView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {tr(`محجوزة (${stats.totalBooked})`, `Booked (${stats.totalBooked})`)}
+              {isDoctorView && !showAllToday
+                ? tr(`محجوزة (${stats.activeCount})`, `Booked (${stats.activeCount})`)
+                : tr(`محجوزة (${stats.totalBooked})`, `Booked (${stats.totalBooked})`)}
             </button>
             <button
               type="button"
@@ -673,8 +744,8 @@ export function CalendarDayGridView({
                 }
 
                 /* مربع موعد محجوز */
-                const isCompleted =
-                  appointment?.status === 'COMPLETED' || appointment?.status === 'DONE';
+                const isCompleted = isDoctorFinishedStatus(appointment?.status);
+                const isPendingCheckout = appointment?.status === 'PENDING_CHECKOUT';
                 const isWaiting =
                   appointment?.status === 'WAITING' || appointment?.status === 'IN_PROGRESS';
                 const isInProgress = appointment?.status === 'IN_PROGRESS';
@@ -770,6 +841,8 @@ export function CalendarDayGridView({
                             ? tr('جاري الكشف', 'In Exam')
                             : isWaiting
                             ? tr('في الانتظار', 'Waiting')
+                            : isPendingCheckout
+                            ? tr('تم الكشف', 'Exam Done')
                             : isCompleted
                             ? tr('مكتمل', 'Completed')
                             : tr('محجوز', 'Booked')}
@@ -915,8 +988,8 @@ export function CalendarDayGridView({
                           );
                         }
 
-                        const isCompleted =
-                          primaryAppt.status === 'COMPLETED' || primaryAppt.status === 'DONE';
+                        const isCompleted = isDoctorFinishedStatus(primaryAppt.status);
+                        const isPendingCheckout = primaryAppt.status === 'PENDING_CHECKOUT';
                         const isWaiting =
                           primaryAppt.status === 'WAITING' || primaryAppt.status === 'IN_PROGRESS';
 
@@ -969,6 +1042,8 @@ export function CalendarDayGridView({
                                   {primaryAppt.queueNumber ? `#${primaryAppt.queueNumber} • ` : ''}
                                   {isWaiting
                                     ? tr('انتظار', 'Waiting')
+                                    : isPendingCheckout
+                                    ? tr('تم الكشف', 'Exam Done')
                                     : isCompleted
                                     ? tr('مكتمل', 'Completed')
                                     : tr('محجوز', 'Booked')}

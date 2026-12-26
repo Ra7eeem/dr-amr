@@ -136,7 +136,7 @@ export const DoctorDashboardView = ({
     calendarDateRef.current = calendarData?.date;
   }, [calendarData?.date]);
 
-  const [activeTab, setActiveTab] = useState<'all' | 'waiting' | 'in_progress' | 'done' | 'past'>('all');
+  const [activeTab, setActiveTab] = useState<'active' | 'all' | 'waiting' | 'in_progress' | 'done' | 'past'>('active');
   const [searchQuery, setSearchQuery] = useState('');
 
   // استعلامات React Query
@@ -342,9 +342,25 @@ export const DoctorDashboardView = ({
   const completedPatients = queue.filter(
     (p) => p.status === 'COMPLETED' || p.status === 'PENDING_CHECKOUT'
   );
+  const activePatients = useMemo(
+    () =>
+      queue
+        .filter(
+          (p) =>
+            p.status !== 'COMPLETED' &&
+            p.status !== 'PENDING_CHECKOUT'
+        )
+        .sort((a, b) => {
+          const aInProg = a.status === 'IN_PROGRESS' ? 0 : 1;
+          const bInProg = b.status === 'IN_PROGRESS' ? 0 : 1;
+          return aInProg - bInProg;
+        }),
+    [queue]
+  );
   const pastPatients = queue.filter((p) => Boolean(p.isPastAppointment));
 
   const totalCount = queue.length;
+  const activeCount = activePatients.length;
   const waitingCount = waitingPatients.length;
   const completedCount = completedPatients.length;
   const pastCount = pastPatients.length;
@@ -353,7 +369,9 @@ export const DoctorDashboardView = ({
   // القائمة المفلترة حسب التبويب والبحث
   const filteredPatients = useMemo(() => {
     let list = queue;
-    if (activeTab === 'waiting') {
+    if (activeTab === 'active') {
+      list = activePatients;
+    } else if (activeTab === 'waiting') {
       list = waitingPatients;
     } else if (activeTab === 'in_progress') {
       list = inProgressPatients;
@@ -364,8 +382,8 @@ export const DoctorDashboardView = ({
     } else if (activeTab === 'all') {
       // إبقاء المرضى النشطين في الأعلى أولاً، ثم الحالات المكتملة
       list = [...queue].sort((a, b) => {
-        const aCompleted = a.status === 'COMPLETED' ? 1 : 0;
-        const bCompleted = b.status === 'COMPLETED' ? 1 : 0;
+        const aCompleted = a.status === 'COMPLETED' || a.status === 'PENDING_CHECKOUT' ? 1 : 0;
+        const bCompleted = b.status === 'COMPLETED' || b.status === 'PENDING_CHECKOUT' ? 1 : 0;
         return aCompleted - bCompleted;
       });
     }
@@ -380,7 +398,7 @@ export const DoctorDashboardView = ({
       const fileMatch = (p.fileNumber || p.patientFileNumber)?.toLowerCase().includes(query);
       return nameMatch || phoneMatch || queueMatch || Boolean(fileMatch);
     });
-  }, [queue, activeTab, waitingPatients, inProgressPatients, pastPatients, completedPatients, searchQuery]);
+  }, [queue, activeTab, activePatients, waitingPatients, inProgressPatients, pastPatients, completedPatients, searchQuery]);
 
   return (
     <div className="space-y-4 select-none" dir={dir}>
@@ -456,7 +474,7 @@ export const DoctorDashboardView = ({
               )}
             >
               <ListOrdered className="w-4 h-4 text-[#0B7B5E]" />
-              <span>{tr(`قائمة المرضى (${totalCount})`, `Patient Queue (${totalCount})`)}</span>
+              <span>{tr(`قائمة المرضى (${activeCount})`, `Patient Queue (${activeCount})`)}</span>
             </button>
 
             <button
@@ -928,15 +946,28 @@ export const DoctorDashboardView = ({
               <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-2xl overflow-x-auto">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('all')}
+                  onClick={() => setActiveTab('active')}
                   className={cn(
                     'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap',
-                    activeTab === 'all'
+                    activeTab === 'active'
                       ? 'bg-[#074C3A] text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   )}
                 >
-                  {tr(`جميع المرضى (${totalCount})`, `All Patients (${totalCount})`)}
+                  {tr(`الحالات المتبقية (${activeCount})`, `Remaining (${activeCount})`)}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('all')}
+                  className={cn(
+                    'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap border',
+                    activeTab === 'all'
+                      ? 'bg-[#0B7B5E] text-white border-[#0B7B5E] shadow-xs'
+                      : 'bg-[#E3F5EE] text-[#074C3A] border-[#B4DFCF] hover:bg-[#D0EFE3]'
+                  )}
+                >
+                  {tr(`كل مواعيد اليوم (${totalCount})`, `All Today (${totalCount})`)}
                 </button>
 
                 <button
@@ -1024,11 +1055,24 @@ export const DoctorDashboardView = ({
                     <CheckCircle2 className="w-7 h-7 text-emerald-500" />
                   </div>
                   <p className="font-bold text-slate-600 text-base">
-                    {tr('لا يوجد مرضى مطابقون في هذه القائمة حالياً', 'No matching patients in this list')}
+                    {activeTab === 'active' && completedCount > 0 && !searchQuery.trim()
+                      ? tr('تم إنهاء جميع الكشوفات المتبقية لليوم ✓', 'All remaining examinations for today are finished ✓')
+                      : tr('لا يوجد مرضى مطابقون في هذه القائمة حالياً', 'No matching patients in this list')}
                   </p>
                   <p className="text-xs text-slate-400">
-                    {tr('يمكنك تغيير فلتر التصفية أو البحث باسم آخر', 'Try changing the filter or searching another name')}
+                    {activeTab === 'active' && completedCount > 0 && !searchQuery.trim()
+                      ? tr('يمكنك عرض جميع مواعيد اليوم بما فيها الكشوفات المنتهية من الزر بالأسفل', 'You can view all appointments for today including completed ones below')
+                      : tr('يمكنك تغيير فلتر التصفية أو البحث باسم آخر', 'Try changing the filter or searching another name')}
                   </p>
+                  {activeTab === 'active' && completedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('all')}
+                      className="mt-1 px-4 py-2 rounded-xl bg-[#074C3A] hover:bg-[#0B7B5E] text-white text-xs font-black transition-all shadow-xs cursor-pointer"
+                    >
+                      {tr(`عرض كل مواعيد اليوم (${totalCount})`, `Show All Today (${totalCount})`)}
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredPatients.map((patient) => {

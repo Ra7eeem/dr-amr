@@ -216,6 +216,9 @@ export function useFinishExamAppointmentMutation() {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: queueKeys.all });
+            if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("clinic:queue-changed"));
+            }
             toast.info(tr("انتهى كشف المريض، وأصبح بانتظار المحاسبة بالاستقبال", "Examination finished; patient is pending checkout at reception"));
             router.refresh();
         },

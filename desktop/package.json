@@ -1,6 +1,6 @@
 {
   "name": "dr-amr-clinic-desktop",
-  "version": "1.0.32",
+  "version": "1.0.33",
   "description": "Dr. Amr Clinic Desktop Application for Windows",
   "main": "dist/main/index.js",
   "author": "Clinic Team",
