@@ -18,10 +18,10 @@ const CPU_CORES = Math.max(1, os.cpus().length);
 const IS_LOW_SPEC_PC = TOTAL_RAM_GB <= 4.5 || CPU_CORES <= 2;
 
 try {
-  // تقليل استهلاك الذاكرة والقرص وكارت الشاشة لتعمل المنظومة بسلاسة على الأجهزة الضعيفة والقديمة
+  // تقليل استهلاك القرص وكارت الشاشة مع حد ذاكرة آمن يمنع تجمد الواجهة (Not Responding)
   app.commandLine.appendSwitch(
     'js-flags',
-    IS_LOW_SPEC_PC ? '--max-old-space-size=256' : '--max-old-space-size=384'
+    IS_LOW_SPEC_PC ? '--max-old-space-size=512' : '--max-old-space-size=768'
   );
   app.commandLine.appendSwitch('disk-cache-size', String(40 * 1024 * 1024));
   app.commandLine.appendSwitch(
@@ -548,6 +548,16 @@ function attachWindowHelpers(win: BrowserWindow) {
     } else if (isReset) {
       event.preventDefault();
       win.webContents.setZoomFactor(1.0);
+    }
+  });
+
+  // حماية تلقائية ضد تجمد أو انهيار واجهة النافذة (Not Responding / Render Process Crash)
+  win.webContents.on('render-process-gone', (_event, details) => {
+    appLog(`⚠️ [WINDOW] Renderer process gone (${details.reason}). Reloading window safely.`);
+    if (!win.isDestroyed()) {
+      setTimeout(() => {
+        if (!win.isDestroyed()) win.reload();
+      }, 600);
     }
   });
 

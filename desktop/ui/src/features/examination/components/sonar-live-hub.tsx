@@ -22,6 +22,12 @@ import { toast } from 'sonner';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { SonarMediaAttachment } from '../types/ent-examination.types';
 import { SonarWatchFile, SonarWatchState } from '../hooks/use-sonar-watcher';
+import { DicomCinePlayer } from './dicom-cine-player';
+import {
+  encodeFrameUrlsToWebmBlob,
+  isDicomBrowserFile,
+  convertBrowserDicomFile,
+} from '../utils/dicom-browser-utils';
 
 interface SonarLiveHubProps {
   attachedMedia: SonarMediaAttachment[];
@@ -162,20 +168,41 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
     if (isAttachingName) return;
     setIsAttachingName(file.name);
     try {
-      const localResp = await fetch(file.streamUrl);
-      if (!localResp.ok) throw new Error('تعذر قراءة الملف من مجلد السونار');
-      const blob = await localResp.blob();
+      let uploadBlob: Blob;
+      let uploadMime = file.mimeType || 'application/octet-stream';
+      let uploadName = file.name;
+      let uploadExt = file.ext || '';
+      let uploadKind: 'video' | 'image' = file.kind;
+
+      if (file.isDicomCine && file.dicomCineFrames && file.dicomCineFrames.length > 1) {
+        toast.info('جاري تحويل فيديو السونار (DICOM) إلى فيديو قياسي قابل للتشغيل...', {
+          duration: 3000,
+        });
+        const encoded = await encodeFrameUrlsToWebmBlob(
+          file.dicomCineFrames,
+          file.dicomCineFps || 15
+        );
+        uploadBlob = encoded.blob;
+        uploadMime = encoded.mimeType;
+        uploadExt = encoded.ext;
+        uploadKind = encoded.kind;
+        uploadName = file.name.replace(/\.[^.]+$/, '') + encoded.ext;
+      } else {
+        const localResp = await fetch(file.streamUrl);
+        if (!localResp.ok) throw new Error('تعذر قراءة الملف من مجلد السونار');
+        uploadBlob = await localResp.blob();
+      }
 
       const res = await fetch('/api/attachments/upload-stream', {
         method: 'POST',
         headers: {
-          'x-file-name': encodeURIComponent(file.name),
+          'x-file-name': encodeURIComponent(uploadName),
           'x-file-category': 'sonar',
           'x-visit-date': effectiveVisitDate,
           ...(cleanPatientName ? { 'x-patient-name': encodeURIComponent(cleanPatientName) } : {}),
-          'content-type': file.mimeType || 'application/octet-stream',
+          'content-type': uploadMime,
         },
-        body: blob,
+        body: uploadBlob,
       });
 
       const data = await res.json();
@@ -185,16 +212,16 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
 
       const att = data.payload.attachment;
       const savedVisitDate = att.visitDate || effectiveVisitDate;
-      const savedName = att.fileName || buildPatientDatedName(file.ext || '', file.name);
+      const savedName = att.fileName || buildPatientDatedName(uploadExt, uploadName);
       const existingNote = videoSummaries?.[file.name] || '';
       const newItem: SonarMediaAttachment = {
         id: att.id || `sonar_${Date.now()}`,
         fileName: savedName,
         originalFileName: file.name,
         url: att.url,
-        mimeType: att.mimeType || file.mimeType,
-        kind: (att.mimeType || file.mimeType).startsWith('video/') ? 'video' : file.kind,
-        fileSize: att.fileSize || blob.size,
+        mimeType: att.mimeType || uploadMime,
+        kind: (att.mimeType || uploadMime).startsWith('video/') ? 'video' : uploadKind,
+        fileSize: att.fileSize || uploadBlob.size,
         visitDate: savedVisitDate,
         capturedAt: new Date().toISOString(),
         label: '',
@@ -209,7 +236,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
         attachedId: newItem.id,
       });
       onMarkSeen(file.name);
-      toast.success(`تم إرفاق وحفظ الفيديو باسم "${savedName}" ✓`);
+      toast.success(`تم إرفاق وحفظ الملف باسم "${savedName}" ✓`);
     } catch (err: any) {
       toast.error(err?.message || 'حدث خطأ أثناء إرفاق ملف السونار');
     } finally {
@@ -223,41 +250,56 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
     setIsUploadingManual(true);
     try {
       const added: SonarMediaAttachment[] = [];
-      for (const file of Array.from(files)) {
-        const isVideo =
-          file.type.startsWith('video/') ||
-          /\.(mp4|webm|mov|avi|mkv|m4v)$/i.test(file.name);
-        const dotIdx = file.name.lastIndexOf('.');
-        const fileExt = dotIdx >= 0 ? file.name.slice(dotIdx) : '';
+      for (const rawFile of Array.from(files)) {
+        let uploadBody: Blob = rawFile;
+        let uploadName = rawFile.name;
+        let uploadMime = rawFile.type || 'application/octet-stream';
+        let isVideo =
+          rawFile.type.startsWith('video/') ||
+          /\.(mp4|webm|mov|avi|mkv|m4v)$/i.test(rawFile.name);
+        const dotIdx = rawFile.name.lastIndexOf('.');
+        let fileExt = dotIdx >= 0 ? rawFile.name.slice(dotIdx) : '';
+
+        // التحقق التلقائي من ملفات DICOM (.dcm / .dsm / بدون امتداد) وتحويلها لصورة أو فيديو
+        if (await isDicomBrowserFile(rawFile)) {
+          toast.info(`جاري تحويل ملف DICOM (${rawFile.name}) تلقائياً...`, { duration: 2500 });
+          const converted = await convertBrowserDicomFile(rawFile);
+          uploadBody = converted.blob;
+          uploadName = converted.fileName;
+          uploadMime = converted.mimeType;
+          fileExt = converted.ext;
+          isVideo = converted.kind === 'video';
+        }
+
         const res = await fetch('/api/attachments/upload-stream', {
           method: 'POST',
           headers: {
-            'x-file-name': encodeURIComponent(file.name),
+            'x-file-name': encodeURIComponent(uploadName),
             'x-file-category': 'sonar',
             'x-visit-date': effectiveVisitDate,
             ...(cleanPatientName ? { 'x-patient-name': encodeURIComponent(cleanPatientName) } : {}),
-            'content-type': file.type || 'application/octet-stream',
+            'content-type': uploadMime,
           },
-          body: file,
+          body: uploadBody,
         });
         const data = await res.json();
         if (res.ok && data?.status && data?.payload?.attachment) {
           const att = data.payload.attachment;
           added.push({
             id: att.id || `sonar_${Date.now()}_${added.length}`,
-            fileName: att.fileName || buildPatientDatedName(fileExt, file.name),
-            originalFileName: file.name,
+            fileName: att.fileName || buildPatientDatedName(fileExt, uploadName),
+            originalFileName: rawFile.name,
             url: att.url,
-            mimeType: att.mimeType || file.type,
+            mimeType: att.mimeType || uploadMime,
             kind: isVideo ? 'video' : 'image',
-            fileSize: att.fileSize || file.size,
+            fileSize: att.fileSize || uploadBody.size,
             visitDate: att.visitDate || effectiveVisitDate,
             capturedAt: new Date().toISOString(),
             label: '',
             notes: '',
           });
         } else {
-          toast.error(data?.message || `فشل رفع ${file.name}`);
+          toast.error(data?.message || `فشل رفع ${rawFile.name}`);
         }
       }
       if (added.length > 0) {
@@ -384,7 +426,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
           <input
             ref={manualInputRef}
             type="file"
-            accept="video/*,image/*"
+            accept="video/*,image/*,.dcm,.dsm,.dicom,.ima,application/dicom"
             multiple
             onChange={handleManualUpload}
             className="hidden"
@@ -572,8 +614,18 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
                         </button>
                       </div>
                     </div>
-                    <div className="bg-black flex items-center justify-center max-h-60">
-                      {selectedLiveFile.kind === 'video' ? (
+                    <div className="bg-black flex items-center justify-center max-h-72">
+                      {selectedLiveFile.isDicomCine &&
+                      selectedLiveFile.dicomCineFrames &&
+                      selectedLiveFile.dicomCineFrames.length > 1 ? (
+                        <DicomCinePlayer
+                          key={selectedLiveFile.streamUrl}
+                          frames={selectedLiveFile.dicomCineFrames}
+                          fps={selectedLiveFile.dicomCineFps || 15}
+                          title={previewTitle}
+                          maxHeightClass="max-h-60"
+                        />
+                      ) : selectedLiveFile.kind === 'video' ? (
                         selectedLiveFile.isChromiumPlayable ? (
                           <video
                             key={selectedLiveFile.streamUrl}
@@ -642,9 +694,14 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
                         )}
                         <div className="min-w-0">
                           <div className="flex items-center gap-1">
-                            <span className="font-black truncate max-w-[155px]" title={file.name}>
+                            <span className="font-black truncate max-w-[140px]" title={file.name}>
                               {listTitle}
                             </span>
+                            {file.isDicom && (
+                              <span className="px-1 py-0.2 rounded bg-cyan-100 text-cyan-800 text-[9px] font-mono font-black shrink-0">
+                                DICOM
+                              </span>
+                            )}
                             {hasSummary && (
                               <span className="px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
                                 ملخص ✓

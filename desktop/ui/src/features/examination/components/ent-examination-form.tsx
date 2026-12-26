@@ -42,6 +42,7 @@ import {
 } from '../utils/nephrology-calculators';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { useSonarWatcher } from '../hooks/use-sonar-watcher';
+import { encodeFrameUrlsToWebmBlob } from '../utils/dicom-browser-utils';
 import { EntPaperSheet } from './ent-paper-sheet';
 import { ExamJumpSidebar } from './exam-jump-sidebar';
 import { PrescriptionView, PrintablePrescriptionSlip } from './prescription-view';
@@ -253,20 +254,39 @@ export function EntExaminationForm({
       try {
         const visitDate = String(activeVisitDateRef.current || getClinicTodayDate()).slice(0, 10);
         const patientName = String(patientNameRef.current || '').trim();
-        const localResp = await fetch(file.streamUrl);
-        if (!localResp.ok) return;
-        const blob = await localResp.blob();
+
+        let uploadBlob: Blob;
+        let uploadMime = file.mimeType || 'application/octet-stream';
+        let uploadName = file.name;
+        let uploadExt = file.ext || '';
+        let uploadKind: 'video' | 'image' = file.kind;
+
+        if (file.isDicomCine && file.dicomCineFrames && file.dicomCineFrames.length > 1) {
+          const encoded = await encodeFrameUrlsToWebmBlob(
+            file.dicomCineFrames,
+            file.dicomCineFps || 15
+          );
+          uploadBlob = encoded.blob;
+          uploadMime = encoded.mimeType;
+          uploadExt = encoded.ext;
+          uploadKind = encoded.kind;
+          uploadName = file.name.replace(/\.[^.]+$/, '') + encoded.ext;
+        } else {
+          const localResp = await fetch(file.streamUrl);
+          if (!localResp.ok) return;
+          uploadBlob = await localResp.blob();
+        }
 
         const res = await fetch('/api/attachments/upload-stream', {
           method: 'POST',
           headers: {
-            'x-file-name': encodeURIComponent(file.name),
+            'x-file-name': encodeURIComponent(uploadName),
             'x-file-category': 'sonar',
             'x-visit-date': visitDate,
             ...(patientName ? { 'x-patient-name': encodeURIComponent(patientName) } : {}),
-            'content-type': file.mimeType || 'application/octet-stream',
+            'content-type': uploadMime,
           },
-          body: blob,
+          body: uploadBlob,
         });
         const data = await res.json();
         if (!res.ok || !data?.status || !data?.payload?.attachment) return;
@@ -274,16 +294,16 @@ export function EntExaminationForm({
         const att = data.payload.attachment;
         const savedVisitDate = att.visitDate || visitDate;
         const fallbackDisplayName = patientName
-          ? `${patientName} - ${savedVisitDate}${file.ext || ''}`
-          : file.name;
+          ? `${patientName} - ${savedVisitDate}${uploadExt}`
+          : uploadName;
         const newItem: SonarMediaAttachment = {
           id: att.id || `sonar_${Date.now()}`,
           fileName: att.fileName || fallbackDisplayName,
           originalFileName: file.name,
           url: att.url,
-          mimeType: att.mimeType || file.mimeType,
-          kind: (att.mimeType || file.mimeType).startsWith('video/') ? 'video' : file.kind,
-          fileSize: att.fileSize || blob.size,
+          mimeType: att.mimeType || uploadMime,
+          kind: (att.mimeType || uploadMime).startsWith('video/') ? 'video' : uploadKind,
+          fileSize: att.fileSize || uploadBlob.size,
           visitDate: savedVisitDate,
           capturedAt: new Date().toISOString(),
           label: '',

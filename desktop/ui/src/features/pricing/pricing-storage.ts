@@ -101,9 +101,14 @@ export function saveStoredPricing(items: ServicePriceItem[], broadcast = true): 
   if (typeof window === 'undefined') return false;
   try {
     const normalized = normalizePricingItems(items);
-    localStorage.setItem(PRICING_STORAGE_KEY, JSON.stringify(normalized));
-    window.dispatchEvent(new CustomEvent('pricing-updated', { detail: normalized }));
-    if (broadcast && typeof BroadcastChannel !== 'undefined') {
+    const serialized = JSON.stringify(normalized);
+    const prevRaw = localStorage.getItem(PRICING_STORAGE_KEY);
+    const hasChanged = prevRaw !== serialized;
+    if (hasChanged) {
+      localStorage.setItem(PRICING_STORAGE_KEY, serialized);
+      window.dispatchEvent(new CustomEvent('pricing-updated', { detail: normalized }));
+    }
+    if (broadcast && hasChanged && typeof BroadcastChannel !== 'undefined') {
       try {
         const ch = new BroadcastChannel(PRICING_BROADCAST_CHANNEL);
         ch.postMessage({ items: normalized, ts: Date.now() });

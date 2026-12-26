@@ -66,22 +66,31 @@ export function BookingForm() {
     mode: 'onChange',
   });
 
+  const { getValues, setValue, formState } = methods;
+  const dirtyFieldsRef = React.useRef(formState.dirtyFields);
+  dirtyFieldsRef.current = formState.dirtyFields;
+
   useEffect(() => {
     const syncFeeFromPricing = (items?: ServicePriceItem[]) => {
-      if (methods.getValues('isExempt')) return;
-      const currentType = methods.getValues('appointmentType') || 'CONSULTATION';
-      const dirtyFields = methods.formState.dirtyFields as Record<string, any>;
+      if (getValues('isExempt')) return;
+      const currentType = getValues('appointmentType') || 'CONSULTATION';
+      const dirtyFields = dirtyFieldsRef.current as Record<string, any>;
       if (dirtyFields?.examinationFee) return;
 
+      let nextFee: number;
       if (items) {
         const match = items.find((it) => it.id === currentType);
-        if (match !== undefined) {
-          methods.setValue('examinationFee', match.price);
-          return;
-        }
+        nextFee =
+          match !== undefined
+            ? match.price
+            : getPriceForType(currentType, currentType === 'CONSULTATION' ? 150 : 300);
+      } else {
+        nextFee = getPriceForType(currentType, currentType === 'CONSULTATION' ? 150 : 300);
       }
-      const fee = getPriceForType(currentType, currentType === 'CONSULTATION' ? 150 : 300);
-      methods.setValue('examinationFee', fee);
+
+      if (getValues('examinationFee') !== nextFee) {
+        setValue('examinationFee', nextFee, { shouldDirty: false, shouldValidate: false });
+      }
     };
 
     syncFeeFromPricing();
@@ -96,9 +105,7 @@ export function BookingForm() {
       active = false;
       unsubscribe();
     };
-  }, [methods]);
-
-  console.log(methods.formState.errors);
+  }, [getValues, setValue]);
 
 
   async function onSubmit(data: BookingFormType) {

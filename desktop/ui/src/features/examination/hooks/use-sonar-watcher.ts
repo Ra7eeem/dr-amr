@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 export interface SonarWatchFile {
   name: string;
+  relPath?: string;
   kind: 'video' | 'image';
   ext: string;
   mimeType: string;
@@ -12,6 +13,16 @@ export interface SonarWatchFile {
   mtimeMs: number;
   streamUrl: string;
   isChromiumPlayable: boolean;
+  isDicom?: boolean;
+  isDicomCine?: boolean;
+  dicomCineFrames?: string[];
+  dicomCineFps?: number;
+  dicomMeta?: {
+    patientName?: string;
+    studyDate?: string;
+    modality?: string;
+    frameCount?: number;
+  };
   shouldAutoAttach?: boolean;
 }
 
@@ -31,7 +42,7 @@ const EMPTY_STATE: SonarWatchState = {
   folderExists: false,
   autoAttach: true,
   files: [],
-  supportedExtensions: ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.jpg', '.png'],
+  supportedExtensions: ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.jpg', '.png', '.dcm', '.dsm', '.dicom'],
 };
 
 interface UseSonarWatcherOptions {
