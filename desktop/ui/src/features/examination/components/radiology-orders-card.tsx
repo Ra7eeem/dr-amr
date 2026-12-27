@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileImage,
   FileText,
+  Film,
   History,
   Loader2,
   Plus,
@@ -19,6 +20,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
+import {
+  convertBrowserDicomFile,
+  isDicomBrowserFile,
+} from '../utils/dicom-browser-utils';
 import type {
   RadiologyAttachment,
   RadiologyOrderItem,
@@ -489,31 +494,43 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
     const visitDate = (defaultDate || getClinicTodayDate()).slice(0, 10);
 
     try {
-      for (const file of Array.from(files)) {
+      for (const rawFile of Array.from(files)) {
+        let uploadBody: Blob = rawFile;
+        let uploadName = rawFile.name;
+        let uploadMime = rawFile.type || 'application/octet-stream';
+
+        if (await isDicomBrowserFile(rawFile)) {
+          toast.info(`جاري تحويل ملف DICOM (${rawFile.name}) تلقائياً...`, { duration: 2500 });
+          const converted = await convertBrowserDicomFile(rawFile);
+          uploadBody = converted.blob;
+          uploadName = converted.fileName;
+          uploadMime = converted.mimeType;
+        }
+
         const res = await fetch('/api/attachments/upload-stream', {
           method: 'POST',
           headers: {
-            'x-file-name': encodeURIComponent(file.name),
+            'x-file-name': encodeURIComponent(uploadName),
             'x-file-category': 'radiology',
             'x-visit-date': visitDate,
             ...(patientName?.trim()
               ? { 'x-patient-name': encodeURIComponent(patientName.trim()) }
               : {}),
-            'content-type': file.type || 'application/octet-stream',
+            'content-type': uploadMime,
           },
-          body: file,
+          body: uploadBody,
         });
         const data = await res.json();
         if (!res.ok || !data?.status || !data?.payload?.attachment) {
-          throw new Error(data?.message || `Failed to upload ${file.name}`);
+          throw new Error(data?.message || `Failed to upload ${rawFile.name}`);
         }
         const att = data.payload.attachment;
         uploaded.push({
           id: att.id || `rad_att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          fileName: att.fileName || file.name,
+          fileName: att.fileName || uploadName,
           url: att.url,
-          mimeType: att.mimeType || file.type || 'application/octet-stream',
-          fileSize: att.fileSize || file.size,
+          mimeType: att.mimeType || uploadMime,
+          fileSize: att.fileSize || uploadBody.size,
           uploadedAt: new Date().toISOString(),
         });
       }
@@ -541,6 +558,7 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
       <div className="flex flex-wrap gap-1.5 pt-1">
         {attachments.map((att) => {
           const isImg = String(att.mimeType || '').startsWith('image/');
+          const isVid = String(att.mimeType || '').startsWith('video/');
           return (
             <div
               key={att.id}
@@ -548,13 +566,15 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
             >
               {isImg ? (
                 <FileImage className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+              ) : isVid ? (
+                <Film className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
               ) : (
                 <FileText className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
               )}
               <button
                 type="button"
                 onClick={() => {
-                  if (isImg) {
+                  if (isImg || isVid) {
                     setPreviewAttachment(att);
                   } else {
                     window.open(att.url, '_blank', 'noopener,noreferrer');
@@ -756,7 +776,7 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
                           <input
                             type="file"
                             multiple
-                            accept="image/*,application/pdf"
+                            accept="image/*,video/*,application/pdf,.dcm,.dsm,.dicom,.ima,application/dicom"
                             className="hidden"
                             disabled={uploadingKey === uploadKey}
                             onChange={(e) => {
@@ -903,7 +923,7 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
                             <input
                               type="file"
                               multiple
-                              accept="image/*,application/pdf"
+                              accept="image/*,video/*,application/pdf,.dcm,.dsm,.dicom,.ima,application/dicom"
                               className="hidden"
                               disabled={uploadingKey === uploadKey}
                               onChange={(e) => {
@@ -1233,12 +1253,22 @@ export const RadiologyOrdersCard = React.memo(function RadiologyOrdersCard({
               </div>
             </div>
             <div className="p-3 bg-slate-950 flex-1 overflow-auto flex items-center justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={previewAttachment.url}
-                alt={previewAttachment.fileName}
-                className="max-w-full max-h-[75vh] object-contain rounded"
-              />
+              {String(previewAttachment.mimeType || '').startsWith('video/') ? (
+                <video
+                  src={previewAttachment.url}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-w-full max-h-[75vh] object-contain rounded"
+                />
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={previewAttachment.url}
+                  alt={previewAttachment.fileName}
+                  className="max-w-full max-h-[75vh] object-contain rounded"
+                />
+              )}
             </div>
           </div>
         </div>
