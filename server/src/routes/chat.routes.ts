@@ -7,6 +7,7 @@ router.use(authMiddleware);
 
 router.get('/messages', chatController.listMessages);
 router.post('/messages', chatController.sendMessage);
+router.post('/messages/read', chatController.markAsRead);
 
 export default router;
 

@@ -14,6 +14,7 @@ import {
   Volume2,
   VolumeX,
   Clock,
+  Check,
   CheckCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,8 +23,11 @@ import { NafsIcon } from '@/shared/components/nafs-logo';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
 import {
   publishClinicChatMessage,
+  publishClinicChatRead,
   subscribeClinicChatMessages,
+  subscribeClinicChatRead,
   subscribeClinicRealtimeState,
+  type ChatReadReceiptEvent,
 } from '@/shared/utils/clinic-realtime-bus';
 
 type UiChatMessage = ChatMessageItem & {
@@ -100,6 +104,7 @@ export function ClinicChatWidget() {
   const [isConnected, setIsConnected] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
+  const chatContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -108,15 +113,89 @@ export function ClinicChatWidget() {
   const soundEnabledRef = useRef(soundEnabled);
   const currentUserIdRef = useRef(currentUserId);
   const isConnectedRef = useRef(isConnected);
+  const messagesRef = useRef<UiChatMessage[]>(messages);
   const hasLoadedInitialRef = useRef(false);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const pendingOptimisticRef = useRef<PendingOptimisticEntry[]>([]);
   const prevOpenStateRef = useRef(false);
+  const isMarkingReadRef = useRef(false);
+  const queuedMarkReadRef = useRef(false);
 
   isOpenRef.current = isOpen;
   soundEnabledRef.current = soundEnabled;
   currentUserIdRef.current = currentUserId;
   isConnectedRef.current = isConnected;
+  messagesRef.current = messages;
+
+  const applyReadReceipt = useCallback((receipt: ChatReadReceiptEvent) => {
+    if (!Array.isArray(receipt?.messageIds) || receipt.messageIds.length === 0) return;
+    const idSet = new Set(receipt.messageIds);
+    setMessages((prev) => {
+      let changed = false;
+      const next = prev.map((msg) => {
+        if (idSet.has(msg.id) && !msg.isRead) {
+          changed = true;
+          return {
+            ...msg,
+            isRead: true,
+            readAt: receipt.readAt || msg.readAt || new Date().toISOString(),
+            readById: receipt.readById || msg.readById || null,
+            readByName: receipt.readByName || msg.readByName || null,
+          };
+        }
+        return msg;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const markForeignMessagesRead = useCallback(
+    async (force = false) => {
+      if (!isOpenRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const myId = currentUserIdRef.current;
+      if (!myId) return;
+
+      if (!force) {
+        const hasUnreadForeign = messagesRef.current.some(
+          (m) => !m._optimistic && m.senderId && m.senderId !== myId && !m.isRead
+        );
+        if (!hasUnreadForeign) return;
+      }
+
+      if (isMarkingReadRef.current) {
+        queuedMarkReadRef.current = true;
+        return;
+      }
+
+      isMarkingReadRef.current = true;
+      try {
+        const res = await fetch('/api/chat/read', { method: 'POST' });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.status && data?.payload?.updatedCount > 0) {
+          const receipt: ChatReadReceiptEvent = {
+            messageIds: data.payload.messageIds,
+            readById: myId,
+            readByName: data.payload.readByName || currentUserName,
+            readAt: data.payload.readAt || new Date().toISOString(),
+          };
+          applyReadReceipt(receipt);
+          publishClinicChatRead(receipt, true);
+        }
+      } catch {
+        // Silent fallback on read-receipt sync failure
+      } finally {
+        isMarkingReadRef.current = false;
+        if (queuedMarkReadRef.current) {
+          queuedMarkReadRef.current = false;
+          if (isOpenRef.current) {
+            void markForeignMessagesRead(true);
+          }
+        }
+      }
+    },
+    [applyReadReceipt, currentUserName]
+  );
 
   const getLastSeenKey = useCallback(
     () => `${LAST_SEEN_STORAGE_PREFIX}${currentUserIdRef.current || 'default'}`,
@@ -269,11 +348,17 @@ export function ClinicChatWidget() {
 
       if (incoming.senderId !== currentUserIdRef.current) {
         notifyForeignMessage(incoming);
+        if (
+          isOpenRef.current &&
+          (typeof document === 'undefined' || document.visibilityState === 'visible')
+        ) {
+          void markForeignMessagesRead(true);
+        }
       } else if (isOpenRef.current) {
         markChatReadNow(incoming.createdAt);
       }
     },
-    [markChatReadNow, notifyForeignMessage]
+    [markChatReadNow, markForeignMessagesRead, notifyForeignMessage]
   );
 
   // جلب الرسائل عبر API route السريع
@@ -351,10 +436,20 @@ export function ClinicChatWidget() {
           markChatReadNow(latest?.createdAt);
         }
       }
+
+      if (
+        isOpenRef.current &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        serverItems.some(
+          (item) => item.senderId && item.senderId !== currentUserIdRef.current && !item.isRead
+        )
+      ) {
+        void markForeignMessagesRead(true);
+      }
     } catch {
       // Fallback safely without crashing UI
     }
-  }, [getLastSeenKey, markChatReadNow]);
+  }, [getLastSeenKey, markChatReadNow, markForeignMessagesRead]);
 
   // الاشتراك الموحد في حالة الاتصال اللحظي وبث الرسائل الفوري (بدون Socket مكرر)
   useEffect(() => {
@@ -376,6 +471,19 @@ export function ClinicChatWidget() {
       ingestIncomingMessage(newMsg);
     });
 
+    const unsubRead = subscribeClinicChatRead((receipt) => {
+      applyReadReceipt(receipt);
+    });
+
+    const handleVisibilityOrFocus = () => {
+      if (isOpenRef.current && document.visibilityState === 'visible') {
+        void markForeignMessagesRead();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
     // Polling احتياطي فقط إذا انقطع الـ Socket وكانت الصفحة ظاهرة
     const pollInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -386,10 +494,46 @@ export function ClinicChatWidget() {
 
     return () => {
       clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
       unsubState();
       unsubMessages();
+      unsubRead();
     };
-  }, [fetchMessages, ingestIncomingMessage, sessionStatus]);
+  }, [
+    applyReadReceipt,
+    fetchMessages,
+    ingestIncomingMessage,
+    markForeignMessagesRead,
+    sessionStatus,
+  ]);
+
+  // إغلاق الشات تلقائياً عند الضغط في أي مكان خارجه أو عند الضغط على Escape
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDownOutside = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (chatContainerRef.current && !chatContainerRef.current.contains(target)) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDownOutside);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDownOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   // تمرير سريع تلقائي للأسفل وتركيز حقل الكتابة عند الفتح أو وصول رسالة
   useEffect(() => {
@@ -410,12 +554,20 @@ export function ClinicChatWidget() {
     if (justOpened) {
       markChatReadNow();
       requestNotificationPermission();
+      void markForeignMessagesRead();
       fetchMessages();
       setTimeout(() => inputRef.current?.focus(), 40);
     }
 
     return () => cancelAnimationFrame(rafId);
-  }, [messages.length, isOpen, markChatReadNow, requestNotificationPermission, fetchMessages]);
+  }, [
+    messages.length,
+    isOpen,
+    markChatReadNow,
+    markForeignMessagesRead,
+    requestNotificationPermission,
+    fetchMessages,
+  ]);
 
   // قوالب الرسائل السريعة
   const doctorQuickTemplates = isAr
@@ -477,7 +629,7 @@ export function ClinicChatWidget() {
       senderName: currentUserName,
       senderRole: normalizedRole,
       message: text,
-      isRead: true,
+      isRead: false,
       createdAt: new Date().toISOString(),
       _optimistic: true,
     };
@@ -549,8 +701,20 @@ export function ClinicChatWidget() {
     }
   };
 
+  let lastOutgoingIndex = -1;
+  let lastReadOutgoingIndex = -1;
+  messages.forEach((m, index) => {
+    if (m.senderId === currentUserId) {
+      lastOutgoingIndex = index;
+      if (!m._optimistic && m.isRead) {
+        lastReadOutgoingIndex = index;
+      }
+    }
+  });
+
   return (
     <div
+      ref={chatContainerRef}
       className={`fixed bottom-5 ${isAr ? 'left-5' : 'right-5'} z-50 select-none print:hidden`}
       dir={dir}
     >
@@ -653,10 +817,13 @@ export function ClinicChatWidget() {
                 </p>
               </div>
             ) : (
-              messages.map((msg) => {
+              messages.map((msg, idx) => {
                 const isMe = msg.senderId === currentUserId;
                 const isDoctor = msg.senderRole === 'DOCTOR';
                 const isAdmin = msg.senderRole === 'ADMIN';
+                const isLastReadOutgoing = isMe && idx === lastReadOutgoingIndex;
+                const isLastUnreadOutgoing =
+                  isMe && idx === lastOutgoingIndex && !msg._optimistic && !msg.isRead;
 
                 return (
                   <div
@@ -692,9 +859,26 @@ export function ClinicChatWidget() {
                       </span>
                       {isMe && (
                         msg._optimistic ? (
-                          <Clock className="w-2.5 h-2.5 text-slate-400" />
+                          <span title={tr('جاري الإرسال...', 'Sending...')}>
+                            <Clock className="w-2.5 h-2.5 text-slate-400" />
+                          </span>
+                        ) : msg.isRead ? (
+                          <span
+                            title={
+                              msg.readAt
+                                ? tr(
+                                    `تمت المشاهدة (${formatMessageTime(msg.readAt)})`,
+                                    `Seen (${formatMessageTime(msg.readAt)})`
+                                  )
+                                : tr('تمت المشاهدة', 'Seen')
+                            }
+                          >
+                            <CheckCheck className="w-3.5 h-3.5 text-[#0284C7]" />
+                          </span>
                         ) : (
-                          <CheckCheck className="w-3 h-3 text-[#0B7B5E]" />
+                          <span title={tr('تم الإرسال (لم تُقرأ بعد)', 'Sent (unread)')}>
+                            <Check className="w-3 h-3 text-[#8D9D97]" />
+                          </span>
                         )
                       )}
                     </div>
@@ -712,6 +896,24 @@ export function ClinicChatWidget() {
                     >
                       {msg.message}
                     </div>
+
+                    {isLastReadOutgoing && (
+                      <div className="mt-1 px-1 flex items-center gap-1 text-[10px] font-bold text-[#0284C7]">
+                        <CheckCheck className="w-3 h-3" />
+                        <span>
+                          {tr('تمت المشاهدة', 'Seen')}
+                          {msg.readByName ? ` · ${msg.readByName}` : ''}
+                          {msg.readAt ? ` (${formatMessageTime(msg.readAt)})` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {isLastUnreadOutgoing && (
+                      <div className="mt-1 px-1 flex items-center gap-1 text-[10px] font-bold text-[#8D9D97]">
+                        <Check className="w-3 h-3" />
+                        <span>{tr('تم الإرسال · لم تُقرأ بعد', 'Sent · Unread')}</span>
+                      </div>
+                    )}
                   </div>
                 );
               })

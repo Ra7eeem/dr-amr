@@ -471,10 +471,15 @@ function buildMenu() {
               isManualUpdateCheck = true;
               isMenuUpdateCheck = true;
               const res = await autoUpdater.checkForUpdates();
-              const hasUpdate = Boolean(res && (res.isUpdateAvailable || res.downloadPromise));
+              const hasUpdate = Boolean(
+                res &&
+                  (res.isUpdateAvailable || res.downloadPromise) &&
+                  isVersionNewer(res.updateInfo?.version, app.getVersion())
+              );
               if (!hasUpdate) {
                 isManualUpdateCheck = false;
                 isMenuUpdateCheck = false;
+                broadcastUpdateEvent('app:update-not-available', res?.updateInfo);
                 showMsg({
                   type: 'info',
                   title: 'أحدث إصدار',
@@ -1056,6 +1061,26 @@ ipcMain.handle('sonar:set-auto-attach', async (_event, enabled: boolean) => {
 let isManualUpdateCheck = false;
 let isMenuUpdateCheck = false;
 
+function isVersionNewer(remoteVer?: string | null, localVer?: string | null): boolean {
+  const parse = (v?: string | null) =>
+    String(v || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(remoteVer);
+  const b = parse(localVer);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const av = a[i] || 0;
+    const bv = b[i] || 0;
+    if (av > bv) return true;
+    if (av < bv) return false;
+  }
+  return false;
+}
+
 function broadcastUpdateEvent(channel: string, payload?: unknown) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -1077,7 +1102,7 @@ function setupAutoUpdater() {
 
   try {
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.disableDifferentialDownload = true;
     autoUpdater.allowDowngrade = false;
 
@@ -1086,12 +1111,21 @@ function setupAutoUpdater() {
     });
 
     autoUpdater.on('update-available', (info) => {
+      if (!isVersionNewer(info?.version, app.getVersion())) {
+        appLog(`✅ [AUTO-UPDATE] Remote v${info?.version} is not newer than current v${app.getVersion()}.`);
+        isManualUpdateCheck = false;
+        isMenuUpdateCheck = false;
+        broadcastUpdateEvent('app:update-not-available', info);
+        return;
+      }
       appLog(`✨ [AUTO-UPDATE] Found new release version ${info.version}! Downloading silently in background...`);
       broadcastUpdateEvent('app:update-available', info);
     });
 
     autoUpdater.on('update-not-available', (info) => {
       appLog('✅ [AUTO-UPDATE] System is up to date.');
+      isManualUpdateCheck = false;
+      isMenuUpdateCheck = false;
       broadcastUpdateEvent('app:update-not-available', info);
     });
 
@@ -1126,6 +1160,13 @@ function setupAutoUpdater() {
       const isManual = isManualUpdateCheck;
       isManualUpdateCheck = false;
       isMenuUpdateCheck = false;
+      if (!isVersionNewer(info?.version, app.getVersion())) {
+        appLog(`ℹ️ [AUTO-UPDATE] Ignoring downloaded v${info?.version} (current is already v${app.getVersion()}).`);
+        autoUpdater.autoInstallOnAppQuit = false;
+        broadcastUpdateEvent('app:update-not-available', info);
+        return;
+      }
+      autoUpdater.autoInstallOnAppQuit = true;
       appLog(`🎉 [AUTO-UPDATE] Update v${info.version} downloaded!`);
       broadcastUpdateEvent('app:update-downloaded', info);
 
@@ -1186,9 +1227,14 @@ ipcMain.handle('app:check-for-updates', async () => {
   try {
     isManualUpdateCheck = true;
     const result = await autoUpdater.checkForUpdates();
-    const isUpdateAvailable = Boolean(result && (result.isUpdateAvailable || result.downloadPromise));
+    const isUpdateAvailable = Boolean(
+      result &&
+        (result.isUpdateAvailable || result.downloadPromise) &&
+        isVersionNewer(result.updateInfo?.version, app.getVersion())
+    );
     if (!isUpdateAvailable) {
       isManualUpdateCheck = false;
+      broadcastUpdateEvent('app:update-not-available', result?.updateInfo);
     }
     return {
       status: 'success',

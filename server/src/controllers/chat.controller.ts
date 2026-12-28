@@ -18,6 +18,16 @@ export class ChatController {
     const message = await ChatService.sendMessage(sender, req.body.message);
     sendSuccess(res, message, { code: 201, message: 'Message sent successfully' });
   });
+
+  markAsRead = asyncHandler(async (req: Request, res: Response) => {
+    const reader = {
+      id: req.user!.id,
+      name: (req.user as any)?.name || (req.user as any)?.username || 'مستخدم',
+      role: req.user!.role,
+    };
+    const result = await ChatService.markMessagesAsRead(reader);
+    sendSuccess(res, result, { message: 'Messages marked as read' });
+  });
 }
 
 export const chatController = new ChatController();

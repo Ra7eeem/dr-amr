@@ -201,6 +201,19 @@ export class RealtimeService {
     });
   }
 
+  static emitChatMessagesRead(payload: {
+    messageIds: string[];
+    readById: string;
+    readByName: string;
+    readAt: string;
+  }) {
+    if (!this.io) return;
+    this.io.to('clinic:global').emit('chat:read', {
+      ...payload,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   static emitExaminationCompleted(payload: {
     visitId: string;
     appointmentId: string;

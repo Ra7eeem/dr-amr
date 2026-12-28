@@ -11,6 +11,9 @@ export interface ChatMessageItem {
   senderRole: 'DOCTOR' | 'RECEPTION' | 'ADMIN';
   message: string;
   isRead: boolean;
+  readAt?: string | null;
+  readById?: string | null;
+  readByName?: string | null;
   createdAt: string;
 }
 

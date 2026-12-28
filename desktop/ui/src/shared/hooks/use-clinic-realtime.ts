@@ -14,6 +14,7 @@ import {
 } from '@/shared/utils/doctor-status-sync';
 import {
   publishClinicChatMessage,
+  publishClinicChatRead,
   publishClinicRealtimeState,
 } from '@/shared/utils/clinic-realtime-bus';
 
@@ -221,6 +222,12 @@ export function useClinicRealtime() {
         socket.on('chat:message', (newMsg: any) => {
           if (newMsg?.id) {
             publishClinicChatMessage(newMsg);
+          }
+        });
+
+        socket.on('chat:read', (receipt: any) => {
+          if (Array.isArray(receipt?.messageIds) && receipt.messageIds.length > 0) {
+            publishClinicChatRead(receipt);
           }
         });
       } catch (err) {
