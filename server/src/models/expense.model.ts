@@ -48,6 +48,10 @@ const ExpenseSchema = new Schema(
   { timestamps: true, toJSON: transformOptions, toObject: transformOptions },
 );
 
+// فهارس لتسريع استعلامات وتقارير المصروفات على مدار السنوات
+ExpenseSchema.index({ spentAt: -1, createdAt: -1 });
+ExpenseSchema.index({ status: 1, spentAt: -1 });
+
 export const ExpenseCategory =
   mongoose.models.ExpenseCategory || mongoose.model<IExpenseCategory>('ExpenseCategory', ExpenseCategorySchema);
 

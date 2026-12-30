@@ -83,7 +83,10 @@ const PatientSchema = new Schema(
   { timestamps: true, toJSON: transformOptions, toObject: transformOptions },
 );
 
-// الفهارس المركبة لضمان أقصى سرعة بحث وتصفح عند تراكم آلاف المرضى لسنوات
+// الفهارس المركبة لضمان أقصى سرعة بحث وتصفح عند تراكم مئات الآلاف من المرضى لسنوات طويلة
+PatientSchema.index({ deletedAt: 1, createdAt: -1 });
+PatientSchema.index({ deletedAt: 1, isArchived: 1, createdAt: -1 });
+PatientSchema.index({ deletedAt: 1, fileNumber: 1 });
 PatientSchema.index({ searchName: 1, isArchived: 1 });
 PatientSchema.index({ phone: 1, isArchived: 1 });
 PatientSchema.index({ isArchived: 1, createdAt: -1 });

@@ -30,8 +30,12 @@ const AuditLogSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false }, toJSON: transformOptions, toObject: transformOptions },
 );
 
-// فهارس لتسريع استعراض سجلات التدقيق التاريخية
+// فهارس لتسريع استعراض سجلات التدقيق التاريخية + تنظيف تلقائي للسجلات الأقدم من 5 سنوات لضمان ثبات حجم القاعدة لعقود
 AuditLogSchema.index({ createdAt: -1 });
+AuditLogSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: 5 * 365 * 24 * 60 * 60, name: 'audit_log_ttl_5y' },
+);
 AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
 
 export const AuditLog = mongoose.models.AuditLog || mongoose.model<IAuditLog>('AuditLog', AuditLogSchema);

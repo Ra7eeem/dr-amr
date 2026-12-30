@@ -155,12 +155,17 @@ export class PatientsService {
       filter.gender = 'FEMALE';
     } else if (filterType === 'month') {
       const now = new Date();
-      const currentYearMonth = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+      const year = now.getFullYear();
+      const month = (now.getMonth() + 1).toString().padStart(2, '0');
+      const monthStart = `${year}-${month}-01`;
+      const monthEnd = `${year}-${month}-31`;
       const monthAppts = await Appointment.find({
-        clinicDate: { $regex: `^${currentYearMonth}` },
+        clinicDate: { $gte: monthStart, $lte: monthEnd },
         status: { $ne: 'CANCELLED' },
-      }).select('patientId');
-      const patientIds = Array.from(new Set(monthAppts.map((a) => a.patientId)));
+      })
+        .select('patientId')
+        .lean();
+      const patientIds = Array.from(new Set(monthAppts.map((a: any) => String(a.patientId))));
       filter._id = { $in: patientIds };
     }
 
@@ -178,13 +183,21 @@ export class PatientsService {
       ];
     }
 
+    // استبعاد الحقول الثقيلة (masterExamination, attachments) في قوائم العرض لحماية الذاكرة والأداء مع مئات الآلاف من المرضى
+    const listProjection = '-masterExamination -attachments';
+    const MAX_SHOW_ALL_LIMIT = 2000;
+
     const [patients, total] = showAll
-      ? await (async () => {
-          const allPatients = await Patient.find(filter).sort({ createdAt: -1 });
-          return [allPatients, allPatients.length] as const;
-        })()
+      ? await Promise.all([
+          Patient.find(filter)
+            .select(listProjection)
+            .sort({ createdAt: -1 })
+            .limit(MAX_SHOW_ALL_LIMIT),
+          Patient.countDocuments(filter),
+        ])
       : await Promise.all([
           Patient.find(filter)
+            .select(listProjection)
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(take),

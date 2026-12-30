@@ -72,29 +72,34 @@ export class ReportsService {
     const from = fromQuery || today.slice(0, 7) + '-01';
     const to = toQuery || today;
 
-    const result = await Payment.aggregate([
+    const result = await Appointment.aggregate([
       {
-        $match: { status: 'RECORDED' },
+        $match: {
+          clinicDate: { $gte: from, $lte: to },
+          status: { $nin: ['CANCELLED', 'NO_SHOW'] },
+        },
       },
       {
         $lookup: {
-          from: 'appointments',
-          localField: 'appointmentId',
-          foreignField: '_id',
-          as: 'appointment',
+          from: 'payments',
+          let: { apptId: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ['$appointmentId', '$$apptId'] },
+                status: 'RECORDED',
+              },
+            },
+            { $project: { amount: 1 } },
+          ],
+          as: 'payments',
         },
       },
-      { $unwind: '$appointment' },
-      {
-        $match: {
-          'appointment.clinicDate': { $gte: from, $lte: to },
-          'appointment.status': { $nin: ['CANCELLED', 'NO_SHOW'] },
-        },
-      },
+      { $unwind: '$payments' },
       {
         $group: {
-          _id: '$appointment.clinicDate',
-          total: { $sum: '$amount' },
+          _id: '$clinicDate',
+          total: { $sum: '$payments.amount' },
         },
       },
       { $sort: { _id: 1 } },
@@ -150,29 +155,34 @@ export class ReportsService {
     const from = fromQuery || today.slice(0, 7) + '-01';
     const to = toQuery || today;
 
-    const result = await Payment.aggregate([
+    const result = await Appointment.aggregate([
       {
-        $match: { status: 'RECORDED' },
+        $match: {
+          clinicDate: { $gte: from, $lte: to },
+          status: { $nin: ['CANCELLED', 'NO_SHOW'] },
+        },
       },
       {
         $lookup: {
-          from: 'appointments',
-          localField: 'appointmentId',
-          foreignField: '_id',
-          as: 'appointment',
+          from: 'payments',
+          let: { apptId: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ['$appointmentId', '$$apptId'] },
+                status: 'RECORDED',
+              },
+            },
+            { $project: { amount: 1, method: 1 } },
+          ],
+          as: 'payments',
         },
       },
-      { $unwind: '$appointment' },
-      {
-        $match: {
-          'appointment.clinicDate': { $gte: from, $lte: to },
-          'appointment.status': { $nin: ['CANCELLED', 'NO_SHOW'] },
-        },
-      },
+      { $unwind: '$payments' },
       {
         $group: {
-          _id: '$method',
-          total: { $sum: '$amount' },
+          _id: '$payments.method',
+          total: { $sum: '$payments.amount' },
           count: { $sum: 1 },
         },
       },

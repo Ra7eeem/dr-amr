@@ -15,10 +15,11 @@ export async function POST(req: NextRequest) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token.accessToken}`,
       },
+      cache: 'no-store',
     });
     const data = await res.json();
     const socketUrl = apiUrl.replace(/\/api\/v1\/?$/, '');
-    return NextResponse.json({ ...data, socketUrl });
+    return NextResponse.json({ ...data, socketUrl }, { status: res.status });
   } catch (err: any) {
     return NextResponse.json({ status: false, message: 'Failed to fetch socket ticket' }, { status: 500 });
   }

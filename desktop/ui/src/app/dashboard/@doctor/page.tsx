@@ -1,9 +1,8 @@
 import { Suspense } from 'react';
-import Link from 'next/link';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/auth';
-import { AlertCircle, RefreshCw } from 'lucide-react';
 import { DoctorDashboardView, DoctorDashboardSkeleton } from '@/features/dashboard';
+import { DoctorQueueErrorCard } from '@/features/dashboard/components/doctor-queue-error-card';
 import {
   getTodayWaitingAppointmentsApi,
   getCalendarAppointmentsApi,
@@ -30,31 +29,20 @@ async function DoctorDashboardData({ searchParams }: DoctorPageProps) {
 
     if (!queueRes || !queueRes.status) {
       return (
-        <div
-          className="bg-red-50 border-2 border-red-200 rounded-3xl p-8 text-center text-red-900 shadow-sm max-w-lg mx-auto my-12 animate-in fade-in-50"
+        <DoctorQueueErrorCard
           dir={dir}
-        >
-          <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4 shadow-2xs">
-            <AlertCircle className="w-7 h-7" />
-          </div>
-          <h3 className="text-xl font-black mb-2">
-            {tr('تعذر جلب قائمة الانتظار', 'Failed to load waiting queue')}
-          </h3>
-          <p className="text-xs text-red-700 mb-6 leading-relaxed">
-            {queueRes?.message ||
-              tr(
-                'حدث خطأ أثناء الاتصال بالخادم، يرجى المحاولة مرة أخرى أو التأكد من تشغيل السيرفر.',
-                'An error occurred while connecting to the server. Please try again or ensure the server is running.'
-              )}
-          </p>
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition-all shadow-sm cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>{tr('إعادة المحاولة', 'Retry')}</span>
-          </Link>
-        </div>
+          title={tr('تعذر جلب قائمة الانتظار', 'Failed to load waiting queue')}
+          message={
+            queueRes?.message ||
+            tr(
+              'جاري إعادة الاتصال بالخادم المحلي، يرجى الانتظار لحظة أو الضغط على إعادة المحاولة.',
+              'Reconnecting to the local server, please wait a moment or click Retry.'
+            )
+          }
+          retryLabel={tr('إعادة المحاولة الآن', 'Retry Now')}
+          reloginLabel={tr('إعادة تسجيل الدخول', 'Sign In Again')}
+          autoRetryHint={tr('جاري إعادة المحاولة تلقائياً...', 'Retrying automatically...')}
+        />
       );
     }
     const initialQueue = Array.isArray(queueRes.payload) ? queueRes.payload : [];
@@ -71,31 +59,20 @@ async function DoctorDashboardData({ searchParams }: DoctorPageProps) {
       throw error;
     }
     return (
-      <div
-        className="bg-red-50 border-2 border-red-200 rounded-3xl p-8 text-center text-red-900 shadow-sm max-w-lg mx-auto my-12 animate-in fade-in-50"
+      <DoctorQueueErrorCard
         dir={dir}
-      >
-        <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4 shadow-2xs">
-          <AlertCircle className="w-7 h-7" />
-        </div>
-        <h3 className="text-xl font-black mb-2">
-          {tr('فشل تحميل قائمة الكشوفات', 'Failed to load examinations list')}
-        </h3>
-        <p className="text-xs text-red-700 mb-6 leading-relaxed">
-          {error?.message ||
-            tr(
-              'حدث خطأ غير متوقع أثناء تحميل الصفحة.',
-              'An unexpected error occurred while loading the page.'
-            )}
-        </p>
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition-all shadow-sm cursor-pointer"
-        >
-          <RefreshCw className="w-4 h-4" />
-          <span>{tr('إعادة المحاولة', 'Retry')}</span>
-        </Link>
-      </div>
+        title={tr('فشل تحميل قائمة الكشوفات', 'Failed to load examinations list')}
+        message={
+          error?.message ||
+          tr(
+            'حدث خطأ غير متوقع أثناء تحميل الصفحة.',
+            'An unexpected error occurred while loading the page.'
+          )
+        }
+        retryLabel={tr('إعادة المحاولة الآن', 'Retry Now')}
+        reloginLabel={tr('إعادة تسجيل الدخول', 'Sign In Again')}
+        autoRetryHint={tr('جاري إعادة المحاولة تلقائياً...', 'Retrying automatically...')}
+      />
     );
   }
 }

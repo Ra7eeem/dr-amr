@@ -55,14 +55,30 @@ export async function getTodayWaitingAppointmentsApi(
   const queryParams = searchParams.toString() ? `?${searchParams.toString()}` : '';
 
   try {
-    const res = await fetch(`${process.env.API_URL}/queue/today${queryParams}`, {
-      method: 'GET',
-      headers: {
-        ...HEADERS.JsonBody,
-        ...HEADERS.authorize(token.accessToken),
-      },
-      cache: 'no-store',
-    });
+    let res: Response | null = null;
+    let lastFetchErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        res = await fetch(`${process.env.API_URL}/queue/today${queryParams}`, {
+          method: 'GET',
+          headers: {
+            ...HEADERS.JsonBody,
+            ...HEADERS.authorize(token.accessToken),
+          },
+          cache: 'no-store',
+        });
+        break;
+      } catch (fetchErr) {
+        lastFetchErr = fetchErr;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+        }
+      }
+    }
+
+    if (!res) {
+      throw lastFetchErr || new Error('Connection failed');
+    }
 
     if (res.status === 401) {
       redirect('/auth/login?expired=true');
@@ -84,11 +100,17 @@ export async function getTodayWaitingAppointmentsApi(
 
     return data;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('NEXT_REDIRECT') || (error as any).digest?.startsWith('NEXT_REDIRECT'))
+    ) {
+      throw error;
+    }
     console.error('Error fetching today queue appointments:', error);
     return {
       status: false,
       code: 500,
-      message: 'فشل الاتصال بالخادم، يرجى التحقق من الشبكة',
+      message: 'تعذر الاتصال بالخادم المحلي مؤقتاً، جاري إعادة المحاولة...',
     };
   }
 }

@@ -39,7 +39,16 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       throw new UnauthorizedError('Invalid or expired access token');
     }
 
-    const user = await User.findById(payload.sub);
+    let user = await User.findById(payload.sub);
+    // Fallback آمن للعيادة المحلية في حالة استعادة نسخة احتياطية أو إعادة تهيئة الحساب مع بقاء نفس اسم المستخدم والدور
+    if (!user && payload.username && payload.role) {
+      user = await User.findOne({
+        username: String(payload.username).toLowerCase().trim(),
+        role: payload.role,
+        deletedAt: null,
+        isActive: true,
+      });
+    }
     if (!user || user.deletedAt || !user.isActive) {
       throw new UnauthorizedError('User account not found or inactive');
     }

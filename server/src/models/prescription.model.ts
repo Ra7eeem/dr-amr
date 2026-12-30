@@ -69,8 +69,11 @@ const PrescriptionSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false }, toJSON: transformOptions, toObject: transformOptions },
 );
 
-// فهارس مركبة لتسريع جلب سجل الروشتات للمريض وزياراته
+// فهارس مركبة لتسريع جلب سجل الروشتات للمريض وزياراته على المدى الطويل
 PrescriptionSchema.index({ patientId: 1, createdAt: -1 });
+PrescriptionSchema.index({ visitId: 1, versionNumber: -1 });
+PrescriptionSchema.index({ patientId: 1, versionNumber: -1, createdAt: -1 });
+PrescriptionSchema.index({ createdAt: -1 });
 
 const PrescriptionTemplateSchema = new Schema(
   {

@@ -3,10 +3,23 @@ import os from 'os';
 
 let cachedConnection: typeof mongoose | null = null;
 let connectionPromise: Promise<typeof mongoose> | null = null;
+let listenersBound = false;
 
 export async function connectDB(): Promise<typeof mongoose> {
   if (cachedConnection && mongoose.connection.readyState === 1) {
     return cachedConnection;
+  }
+
+  if (!listenersBound) {
+    listenersBound = true;
+    mongoose.connection.on('disconnected', () => {
+      cachedConnection = null;
+      connectionPromise = null;
+      console.warn('⚠️ [DB] MongoDB disconnected — will reconnect automatically on next query.');
+    });
+    mongoose.connection.on('error', (err) => {
+      console.error('❌ [DB] MongoDB runtime error:', err?.message || err);
+    });
   }
 
   if (!connectionPromise) {
@@ -32,6 +45,8 @@ export async function connectDB(): Promise<typeof mongoose> {
       .connect(mongoUri, {
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
+        socketTimeoutMS: 45000,
+        heartbeatFrequencyMS: 10000,
         maxPoolSize: 10,
         minPoolSize: 1,
         maxIdleTimeMS: 30000,
@@ -40,10 +55,12 @@ export async function connectDB(): Promise<typeof mongoose> {
       })
       .then((m) => {
         cachedConnection = m;
+        connectionPromise = null;
         console.log('🍃 [DB] MongoDB Connected successfully');
         return m;
       })
       .catch((err) => {
+        cachedConnection = null;
         connectionPromise = null;
         console.error('❌ [DB] MongoDB Connection Error:', err?.message || err);
         throw err;

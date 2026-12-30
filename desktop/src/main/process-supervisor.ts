@@ -45,6 +45,11 @@ export class ProcessSupervisor {
   private static hasStopped = false;
   private static startedBackendServer = false;
   private static activeFrontendPort = 3010;
+  private static lastProjectRoot: string | null = null;
+  private static backendRestartAttempts = 0;
+  private static backendRestartTimer: NodeJS.Timeout | null = null;
+  private static backendWatchdogTimer: NodeJS.Timeout | null = null;
+  private static isRecoveringBackend = false;
 
   static getFrontendPort(): number {
     return this.activeFrontendPort;
@@ -160,6 +165,17 @@ export class ProcessSupervisor {
     });
   }
 
+  static async waitForHttpHealthy(port: number, healthPath = '/health', timeoutMs = 60000): Promise<boolean> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (await this.isHttpHealthy(port, healthPath)) {
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    return false;
+  }
+
   static getResourcesDir(projectRoot: string): string {
     const candidates = [
       process.resourcesPath,
@@ -190,21 +206,38 @@ export class ProcessSupervisor {
 
   static async ensureMongoRunning(): Promise<boolean> {
     supervisorLog('🔍 [SUPERVISOR] Checking MongoDB status on 127.0.0.1:27017...');
-    const isAlreadyRunning = await this.checkPortOnce(27017, '127.0.0.1', 250);
+    const isAlreadyRunning = await this.checkPortOnce(27017, '127.0.0.1', 300);
     if (isAlreadyRunning) {
       supervisorLog('✅ [SUPERVISOR] MongoDB is already running on port 27017.');
       return true;
     }
 
-    supervisorLog('⚠️ [SUPERVISOR] MongoDB not running on port 27017. Searching for mongod.exe...');
-    const dbPath = 'D:\\ClinicDrAmrData\\database';
-    const uploadsPath = 'D:\\ClinicDrAmrData\\uploads';
+    // 1. أولاً: محاولة تشغيل خدمة MongoDB المثبّتة في ويندوز لمنع ازدواجية مسار قاعدة البيانات بعد إعادة التشغيل
+    if (process.platform === 'win32') {
+      try {
+        supervisorLog('🍃 [SUPERVISOR] Attempting to start installed Windows MongoDB Service first...');
+        require('child_process').execSync(
+          'powershell -NoProfile -Command "$s = Get-Service -Name *mongo* -ErrorAction SilentlyContinue | Select-Object -First 1; if ($s -and $s.Status -ne \'Running\') { Start-Service $s.Name -ErrorAction SilentlyContinue }"',
+          { stdio: 'ignore', timeout: 7000, windowsHide: true }
+        );
+        const serviceReady = await this.waitForPort(27017, '127.0.0.1', 6000);
+        if (serviceReady) {
+          supervisorLog('✅ [SUPERVISOR] Windows MongoDB Service started cleanly on port 27017.');
+          return true;
+        }
+      } catch {}
+    }
+
+    supervisorLog('⚠️ [SUPERVISOR] MongoDB Windows Service not active. Falling back to local mongod.exe...');
+    const baseDataDir = fs.existsSync('D:\\') ? 'D:\\ClinicDrAmrData' : 'C:\\ClinicDrAmrData';
+    const dbPath = path.join(baseDataDir, 'database');
+    const uploadsPath = path.join(baseDataDir, 'uploads');
 
     try {
       if (!fs.existsSync(dbPath)) fs.mkdirSync(dbPath, { recursive: true });
       if (!fs.existsSync(uploadsPath)) fs.mkdirSync(uploadsPath, { recursive: true });
     } catch (err) {
-      supervisorLog(`Could not initialize D:\\ClinicDrAmrData directories: ${err}`);
+      supervisorLog(`Could not initialize ${baseDataDir} directories: ${err}`);
     }
 
     const candidates = [
@@ -269,7 +302,50 @@ export class ProcessSupervisor {
     return false;
   }
 
+  static startBackendWatchdog(projectRoot: string) {
+    this.lastProjectRoot = projectRoot;
+    if (this.backendWatchdogTimer) {
+      clearInterval(this.backendWatchdogTimer);
+      this.backendWatchdogTimer = null;
+    }
+    this.backendWatchdogTimer = setInterval(async () => {
+      if (this.hasStopped || !this.startedBackendServer || this.isRecoveringBackend) return;
+      const healthy = await this.isHttpHealthy(4010, '/health');
+      if (healthy) {
+        this.backendRestartAttempts = 0;
+        return;
+      }
+      await this.recoverAfterSystemResume(projectRoot);
+    }, 30_000);
+    this.backendWatchdogTimer.unref();
+  }
+
+  static async recoverAfterSystemResume(projectRoot?: string): Promise<boolean> {
+    const targetRoot = projectRoot || this.lastProjectRoot;
+    if (!targetRoot || this.hasStopped || !this.startedBackendServer || this.isRecoveringBackend) {
+      return false;
+    }
+    const alreadyOk = await this.isHttpHealthy(4010, '/health');
+    if (alreadyOk) {
+      this.backendRestartAttempts = 0;
+      return true;
+    }
+    this.isRecoveringBackend = true;
+    try {
+      supervisorLog('🔄 [WATCHDOG] Local API Server (4010) unresponsive; auto-recovering MongoDB & API...');
+      await this.ensureMongoRunning();
+      await this.startServerBackend(targetRoot);
+      const ok = await this.waitForHttpHealthy(4010, '/health', 25000);
+      supervisorLog(ok ? '✅ [WATCHDOG] Local API Server recovered cleanly.' : '⚠️ [WATCHDOG] API recovery timed out.');
+      if (ok) this.backendRestartAttempts = 0;
+      return ok;
+    } finally {
+      this.isRecoveringBackend = false;
+    }
+  }
+
   static async startServerBackend(projectRoot: string): Promise<ChildProcess | null> {
+    this.lastProjectRoot = projectRoot;
     const isAlreadyRunning = await this.checkPortOnce(4010, '127.0.0.1', 250);
     if (isAlreadyRunning) {
       const healthy = await this.isHttpHealthy(4010, '/health');
@@ -336,7 +412,7 @@ export class ProcessSupervisor {
     const defaultStorage = fs.existsSync('D:\\') ? 'D:/ClinicDrAmrData/uploads' : 'C:/ClinicDrAmrData/uploads';
 
     const isRunningDevServer = !app.isPackaged || !scriptPath;
-    const backendHeapMb = isRunningDevServer ? 1024 : IS_LOW_SPEC_PC ? 384 : 512;
+    const backendHeapMb = isRunningDevServer ? 1024 : IS_LOW_SPEC_PC ? 512 : 768;
 
     const child = spawn(command, args, {
       cwd,
@@ -351,8 +427,8 @@ export class ProcessSupervisor {
         MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/clinic-dr-amr',
         JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'clinic_dramr_access_secret_key_1234567890abcdef9876543210dramr',
         JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'clinic_dramr_refresh_secret_key_1234567890abcdef9876543210dramr',
-        JWT_ACCESS_TTL: '2592000',
-        JWT_REFRESH_TTL: '5184000',
+        JWT_ACCESS_TTL: '315360000',
+        JWT_REFRESH_TTL: '315360000',
         LOCAL_STORAGE_PATH: process.env.LOCAL_STORAGE_PATH || defaultStorage,
         STORAGE_DRIVER: 'local',
       },
@@ -375,9 +451,26 @@ export class ProcessSupervisor {
       supervisorLog(`[API-ERR] ${text.slice(0, 800)}`);
     });
 
+    child.on('exit', (code, signal) => {
+      if (this.hasStopped) return;
+      supervisorLog(`⚠️ [API-EXIT] Backend exited unexpectedly (code=${code}, signal=${signal || 'none'}).`);
+      if (this.backendRestartAttempts < 10 && !this.backendRestartTimer) {
+        this.backendRestartAttempts += 1;
+        const delayMs = Math.min(15000, 2000 * this.backendRestartAttempts);
+        supervisorLog(`🔄 [WATCHDOG] Scheduling backend auto-restart #${this.backendRestartAttempts} in ${delayMs}ms...`);
+        this.backendRestartTimer = setTimeout(() => {
+          this.backendRestartTimer = null;
+          if (!this.hasStopped && this.lastProjectRoot) {
+            void this.recoverAfterSystemResume(this.lastProjectRoot);
+          }
+        }, delayMs);
+      }
+    });
+
     this.hasStopped = false;
     this.startedBackendServer = true;
     this.children.push(child);
+    this.startBackendWatchdog(projectRoot);
     return child;
   }
 
@@ -433,12 +526,16 @@ export class ProcessSupervisor {
     const isAlreadyRunning = await this.checkPortOnce(3010, '127.0.0.1', 250);
     if (isAlreadyRunning) {
       const healthy = await this.isHttpHealthy(3010, '/');
-      if (healthy) {
+      if (healthy && !app.isPackaged) {
         this.activeFrontendPort = 3010;
-        supervisorLog('✅ [SUPERVISOR] Next.js UI Frontend is already running and healthy on port 3010.');
+        supervisorLog('✅ [SUPERVISOR] Next.js UI Frontend is already running and healthy on port 3010 (dev).');
         return null;
       }
-      supervisorLog('⚠️ [SUPERVISOR] Port 3010 is occupied by an unresponsive process. Terminating old process...');
+      supervisorLog(
+        healthy
+          ? '🔄 [SUPERVISOR] Replacing leftover packaged Next.js process on port 3010 with fresh build/API_URL...'
+          : '⚠️ [SUPERVISOR] Port 3010 is occupied by an unresponsive process. Terminating old process...'
+      );
       this.killPort(3010);
       await new Promise((r) => setTimeout(r, 1000));
       const stillOccupied = await this.checkPortOnce(3010, '127.0.0.1', 250);
@@ -521,6 +618,7 @@ export class ProcessSupervisor {
         NEXT_PUBLIC_SOCKET_URL: socketUrl,
         NEXTAUTH_SECRET: 'dr_amr_clinic_nextauth_secret_9f8e7d6c5b4a32109876543210dramr',
         NEXTAUTH_URL: `http://127.0.0.1:${uiPort}`,
+        NEXTAUTH_SESSION_MAX_AGE: '315360000',
         NEXT_AUTH_SESSION_COOKIE_NAME: 'dr-amr-clinic.session-token',
         NODE_ENV: !app.isPackaged ? 'development' : 'production',
       },
@@ -548,6 +646,14 @@ export class ProcessSupervisor {
   }
 
   static stopAll() {
+    if (this.backendRestartTimer) {
+      clearTimeout(this.backendRestartTimer);
+      this.backendRestartTimer = null;
+    }
+    if (this.backendWatchdogTimer) {
+      clearInterval(this.backendWatchdogTimer);
+      this.backendWatchdogTimer = null;
+    }
     if (this.hasStopped && this.children.length === 0) {
       return;
     }

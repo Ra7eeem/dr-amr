@@ -29,6 +29,9 @@ export function useClinicRealtime() {
   useEffect(() => {
     let active = true;
     let hasConnectedOnce = false;
+    let isConnecting = false;
+    let retryAttempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let routerRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -51,19 +54,64 @@ export function useClinicRealtime() {
       updateDoctorStatusCache(queryClient, payload);
     });
 
+    const destroySocket = () => {
+      if (socketRef.current) {
+        try {
+          socketRef.current.removeAllListeners();
+          socketRef.current.disconnect();
+        } catch {}
+        socketRef.current = null;
+      }
+    };
+
+    const scheduleReconnectWithFreshTicket = (delayOverrideMs?: number) => {
+      if (!active) return;
+      if (retryTimer) clearTimeout(retryTimer);
+      const delay =
+        typeof delayOverrideMs === 'number'
+          ? delayOverrideMs
+          : Math.min(10_000, 1500 * Math.pow(1.6, Math.min(retryAttempt, 5)));
+      retryAttempt += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (active) {
+          void initSocket();
+        }
+      }, delay);
+    };
+
     async function initSocket() {
+      if (!active || isConnecting) return;
+      isConnecting = true;
+      destroySocket();
       try {
-        // 1. Fetch one-time authentication ticket
-        const ticketRes = await fetch('/api/realtime/ticket', { method: 'POST' });
+        // 1. Fetch a FRESH one-time authentication ticket on every connect/reconnect
+        const ticketRes = await fetch('/api/realtime/ticket', {
+          method: 'POST',
+          cache: 'no-store',
+        });
         if (!ticketRes.ok) {
           updateStatus('disconnected');
+          isConnecting = false;
+          // If 401, retry slower (10s) in case backend just recovered; otherwise fast backoff
+          scheduleReconnectWithFreshTicket(ticketRes.status === 401 ? 10_000 : undefined);
           return;
         }
 
         const ticketData = await ticketRes.json();
         const ticket = ticketData.payload?.ticket;
 
-        if (!active) return;
+        if (!active) {
+          isConnecting = false;
+          return;
+        }
+
+        if (!ticket) {
+          updateStatus('disconnected');
+          isConnecting = false;
+          scheduleReconnectWithFreshTicket();
+          return;
+        }
 
         const rawSocketUrl = ticketData.socketUrl || process.env.NEXT_PUBLIC_SOCKET_URL || '';
         const isLocalhostSocket = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(rawSocketUrl);
@@ -78,21 +126,21 @@ export function useClinicRealtime() {
                 ? `${window.location.protocol}//${window.location.hostname}:4010`
                 : 'http://127.0.0.1:4010');
 
+        // Disable built-in stale-ticket auto-reconnect; we manually reconnect with a FRESH ticket
         const socket = io(socketUrl, {
           auth: { ticket },
           transports: ['websocket', 'polling'],
-          reconnection: true,
-          reconnectionAttempts: Infinity,
-          reconnectionDelay: 1000,
-          reconnectionDelayMax: 5000,
+          reconnection: false,
         });
 
         if (!active) {
           socket.disconnect();
+          isConnecting = false;
           return;
         }
 
         socketRef.current = socket;
+        isConnecting = false;
 
         // 2. Real-Time Event Handlers (مجمعة بـ debounce لتجنب تكدس router.refresh عند تتابع الأحداث)
         const handleRefresh = (payload?: any) => {
@@ -116,6 +164,7 @@ export function useClinicRealtime() {
 
         socket.on('connect', () => {
           if (active) {
+            retryAttempt = 0;
             updateStatus('connected');
             // نحدث البيانات فقط عند إعادة الاتصال بعد انقطاع، لتفادي إعادة التحميل المزدوج عند فتح الصفحة
             if (hasConnectedOnce) {
@@ -126,11 +175,15 @@ export function useClinicRealtime() {
         });
 
         socket.on('disconnect', () => {
+          if (!active) return;
           updateStatus('connecting');
+          scheduleReconnectWithFreshTicket(1500);
         });
 
         socket.on('connect_error', () => {
+          if (!active) return;
           updateStatus('disconnected');
+          scheduleReconnectWithFreshTicket();
         });
 
         socket.on('queue:updated', handleRefresh);
@@ -231,23 +284,51 @@ export function useClinicRealtime() {
           }
         });
       } catch (err) {
+        isConnecting = false;
         updateStatus('disconnected');
+        scheduleReconnectWithFreshTicket();
       }
     }
 
     initSocket();
 
-    return () => {
-      active = false;
-      if (refreshTimer) clearTimeout(refreshTimer);
-      if (routerRefreshTimer) clearTimeout(routerRefreshTimer);
-      unsubscribeDoctorSync();
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
+    // استعادة الاتصال تلقائياً فور عودة الشبكة أو الاستيقاظ من وضع السكون (Sleep/Hibernate)
+    const handleWakeOrOnline = () => {
+      if (!active) return;
+      if (!socketRef.current?.connected) {
+        retryAttempt = 0;
+        scheduleReconnectWithFreshTicket(400);
       }
     };
-  }, [queryClient]);
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        handleWakeOrOnline();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleWakeOrOnline);
+      window.addEventListener('focus', handleWakeOrOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      if (routerRefreshTimer) clearTimeout(routerRefreshTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleWakeOrOnline);
+        window.removeEventListener('focus', handleWakeOrOnline);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      unsubscribeDoctorSync();
+      destroySocket();
+    };
+  }, [queryClient, router]);
 
   return { status };
 }

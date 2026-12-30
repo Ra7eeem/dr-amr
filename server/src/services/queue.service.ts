@@ -1,5 +1,5 @@
 import { Appointment, DoctorStatus, Patient, Visit, User } from '../models';
-import { getTodayClinicDate } from '../utils/clinic-date';
+import { getTodayClinicDate, toClinicDate } from '../utils/clinic-date';
 import { BadRequestError, ValidationError } from '../utils/errors';
 
 export class QueueService {
@@ -14,7 +14,9 @@ export class QueueService {
         status: { $ne: 'CANCELLED' },
       };
     } else {
-      // نتحقق من كشوفات اليوم النشطة، وأيضاً أي كشوفات سابقة لم تكتمل بعد (حجوزات قديمة متبقية)
+      // نتحقق من كشوفات اليوم النشطة، وأيضاً الحجوزات السابقة غير المكتملة خلال آخر 90 يوماً فقط
+      // (تحديد نافذة 90 يوماً يحمي سرعة الاستعلام ويمنع تراكم حجوزات منسية من سنوات قديمة)
+      const minPastClinicDate = toClinicDate(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000));
       filter = {
         $or: [
           // 1. كشوفات اليوم (نشطة، بانتظار المحاسبة، أو مكتملة لليوم، مع استبعاد الملغاة فقط)
@@ -22,9 +24,9 @@ export class QueueService {
             clinicDate: today,
             status: { $ne: 'CANCELLED' },
           },
-          // 2. الحجوزات السابقة التي لم تكتمل بعد (حجوزات قديمة متبقية من أيام سابقة)
+          // 2. الحجوزات السابقة التي لم تكتمل بعد خلال آخر 90 يوماً
           {
-            clinicDate: { $lt: today },
+            clinicDate: { $gte: minPastClinicDate, $lt: today },
             status: { $in: ['WAITING', 'IN_PROGRESS', 'BOOKED'] },
           },
         ],

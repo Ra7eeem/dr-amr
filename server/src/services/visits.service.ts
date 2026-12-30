@@ -364,7 +364,8 @@ export class VisitsService {
             form: { $regex: `^${escapedForm}$`, $options: 'i' },
           },
           {
-            $setOnInsert: { name: drugName, form: drugForm, usageCount: 0 },
+            $setOnInsert: { name: drugName, form: drugForm },
+            ...(versionNumber === 1 ? { $inc: { usageCount: 1 } } : {}),
             $set: {
               isActive: true,
               form: drugForm,
@@ -380,10 +381,12 @@ export class VisitsService {
       }),
     );
 
-    // مزامنة عداد مرات الصرف الفعلي بعد التعديل (مرة واحدة لكل زيارة)
-    await DrugsService.recalculateAllUsageCounts().catch((e) =>
-      console.warn('recalculateAllUsageCounts warning:', e),
-    );
+    // مزامنة عداد مرات الصرف الفعلي في الخلفية بدون حجب واجهة الطبيب (مع حماية Throttle)
+    setImmediate(() => {
+      void DrugsService.recalculateAllUsageCounts(false).catch((e) =>
+        console.warn('recalculateAllUsageCounts warning:', e),
+      );
+    });
 
     await logAudit({
       userId: actorId,
@@ -524,7 +527,9 @@ export class VisitsService {
       rxPipeline.push({ $match: rxSearchCriteria });
     }
     rxPipeline.push({ $sort: { createdAt: -1 } }, { $limit: 2000 });
-    const matchingPrescriptions = await Prescription.aggregate(rxPipeline);
+    const matchingPrescriptions = await Prescription.aggregate(rxPipeline).option({
+      allowDiskUse: true,
+    });
 
     const buildVisitOr = (vTokenRegex: RegExp) => [
       { complaint: vTokenRegex },

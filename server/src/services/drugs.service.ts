@@ -66,6 +66,9 @@ const DEFAULT_DRUG_FORMS: Array<{ name: string; nameAr: string; defaultDose: str
 
 export class DrugsService {
   private static catalogSetupPromise: Promise<void> | null = null;
+  private static lastUsageRecalcAt = 0;
+  private static usageRecalcInFlight: Promise<void> | null = null;
+  private static readonly USAGE_RECALC_MIN_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 
   private static normalizeDrugForm(form?: string | null): string {
     return (form || '').trim() || 'Tablet';
@@ -260,7 +263,7 @@ export class DrugsService {
           ],
         },
       },
-    ]);
+    ]).option({ allowDiskUse: true });
 
     return {
       byDrugForm: result?.byDrugForm || [],
@@ -271,41 +274,62 @@ export class DrugsService {
   /**
    * إعادة حساب عدد مرات الصرف الحقيقي لكل دواء بناءً على أحدث نسخة روشتة لكل زيارة فقط
    * وحسب (اسم الدواء + الشكل الدوائي) دون تضخم من الحفظ التلقائي أو خلط الأشكال الدوائية.
+   * مزود بآلية حماية (Throttle + Dedup) لمنع إبطاء قاعدة البيانات عند تراكم مئات الآلاف من الروشتات.
    */
-  static async recalculateAllUsageCounts(): Promise<void> {
-    await this.ensureDrugCatalogSetup();
-    const { byDrugForm } = await this.aggregateRealDispensedCounts();
+  static async recalculateAllUsageCounts(force = false): Promise<void> {
+    if (
+      !force &&
+      this.lastUsageRecalcAt > 0 &&
+      Date.now() - this.lastUsageRecalcAt < this.USAGE_RECALC_MIN_INTERVAL_MS
+    ) {
+      return;
+    }
 
-    const realCountMap = new Map<string, number>();
-    for (const row of byDrugForm) {
-      if (row?._id?.drugKey) {
-        const key = `${String(row._id.drugKey).toLowerCase().trim()}::${String(row._id.formKey || 'tablet').toLowerCase().trim()}`;
-        realCountMap.set(key, row.count || 0);
+    if (this.usageRecalcInFlight) {
+      return this.usageRecalcInFlight;
+    }
+
+    this.usageRecalcInFlight = (async () => {
+      await this.ensureDrugCatalogSetup();
+      const { byDrugForm } = await this.aggregateRealDispensedCounts();
+
+      const realCountMap = new Map<string, number>();
+      for (const row of byDrugForm) {
+        if (row?._id?.drugKey) {
+          const key = `${String(row._id.drugKey).toLowerCase().trim()}::${String(row._id.formKey || 'tablet').toLowerCase().trim()}`;
+          realCountMap.set(key, row.count || 0);
+        }
       }
-    }
 
-    const allDrugs = await Drug.find().select('_id name form usageCount');
-    const ops: any[] = [];
-    for (const d of allDrugs) {
-      const key = this.makeDrugKey(d.name, d.form);
-      const targetCount = realCountMap.get(key) ?? 0;
-      if ((d.usageCount || 0) !== targetCount) {
-        ops.push({
-          updateOne: {
-            filter: { _id: d._id },
-            update: { $set: { usageCount: targetCount } },
-          },
-        });
+      const allDrugs = await Drug.find().select('_id name form usageCount').lean();
+      const ops: any[] = [];
+      for (const d of allDrugs) {
+        const key = this.makeDrugKey(d.name, d.form);
+        const targetCount = realCountMap.get(key) ?? 0;
+        if ((d.usageCount || 0) !== targetCount) {
+          ops.push({
+            updateOne: {
+              filter: { _id: d._id },
+              update: { $set: { usageCount: targetCount } },
+            },
+          });
+        }
       }
-    }
 
-    if (ops.length > 0) {
-      await Drug.bulkWrite(ops);
-    }
+      if (ops.length > 0) {
+        await Drug.bulkWrite(ops);
+      }
+
+      this.lastUsageRecalcAt = Date.now();
+    })().finally(() => {
+      this.usageRecalcInFlight = null;
+    });
+
+    return this.usageRecalcInFlight;
   }
 
   static async searchDrugs(query = '', limit = 5000) {
-    await this.recalculateAllUsageCounts();
+    await this.ensureDrugCatalogSetup();
     const filter: any = { isActive: true };
 
     if (query.trim()) {
@@ -394,9 +418,8 @@ export class DrugsService {
       { upsert: true, new: true }
     );
 
-    await this.recalculateAllUsageCounts();
-    const fresh = await Drug.findById(drug._id);
-    return (fresh || drug).toJSON();
+    void this.recalculateAllUsageCounts(false).catch(() => {});
+    return drug.toJSON();
   }
 
   static async updateDrug(
@@ -440,9 +463,8 @@ export class DrugsService {
     const updated = await Drug.findByIdAndUpdate(id, { $set: updateData }, { new: true });
     if (!updated) return null;
 
-    await this.recalculateAllUsageCounts();
-    const fresh = await Drug.findById(updated._id);
-    return (fresh || updated).toJSON();
+    void this.recalculateAllUsageCounts(false).catch(() => {});
+    return updated.toJSON();
   }
 
   static async getDrugAnalytics(query: {

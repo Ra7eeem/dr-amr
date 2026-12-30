@@ -28,5 +28,8 @@ const RefreshTokenSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false }, toJSON: transformOptions, toObject: transformOptions },
 );
 
+// حذف تلقائي للتوكنات المنتهية حتى لا يتضخم الجدول مع مرور السنوات
+RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'refresh_token_ttl' });
+
 export const RefreshToken =
   mongoose.models.RefreshToken || mongoose.model<IRefreshToken>('RefreshToken', RefreshTokenSchema);
