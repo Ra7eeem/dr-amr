@@ -639,26 +639,28 @@ export const LabOrdersResultsCard = React.memo(function LabOrdersResultsCard({
     return (
       <div
         dir="ltr"
-        className="rounded-none border border-black p-2 space-y-1.5 text-xs bg-white text-left"
+        data-pdf-keep="true"
+        className="rounded-xl border border-indigo-200/90 p-2.5 space-y-1.5 text-xs bg-indigo-50/25 text-left"
       >
-        <div className="font-black text-black border-b border-black/30 pb-1">
+        <div className="font-black text-indigo-950 border-b border-indigo-200/80 pb-1">
           Lab Orders &amp; Results (Present &amp; Requested)
         </div>
         {filledPresent.length > 0 && (
           <div className="space-y-0.5">
-            <div className="font-black text-[11px]">Lab Results (Present):</div>
+            <div className="font-black text-[11px] text-emerald-900">Lab Results (Present):</div>
             {filledPresent.map((item) => (
               <div key={item.id} className="text-[11px] font-mono">
-                <strong>{item.name}:</strong> {item.revealed || 'Attached report'}
+                <strong>{item.name}:</strong>{' '}
+                <span data-exam-value="true">{item.revealed || 'Attached report'}</span>
               </div>
             ))}
           </div>
         )}
         {needList.length > 0 && (
-          <div className="space-y-0.5 pt-1 border-t border-black/20">
-            <div className="font-black text-[11px]">Requested Labs (Need):</div>
+          <div className="space-y-0.5 pt-1 border-t border-indigo-200/60">
+            <div className="font-black text-[11px] text-indigo-900">Requested Labs (Need):</div>
             {needList.map((item, idx) => (
-              <div key={item.id} className="text-[11px] font-mono">
+              <div key={item.id} className="text-[11px] font-mono" data-exam-value="true">
                 {idx + 1}. {item.name}
               </div>
             ))}

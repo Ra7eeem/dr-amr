@@ -310,15 +310,18 @@ const PaperTextarea = React.memo(
     }, [readOnly, fillHeight, syncHeight]);
 
     if (readOnly) {
+      const effectiveMinRows = fillHeight ? Math.min(rows, 2) : rows;
       return (
         <div
           data-exam-value="true"
           style={{
             fontSize: `calc(${baseFontSize}px * ${scale})`,
             lineHeight: 1.45,
-            minHeight: `${rows * Math.round(baseFontSize * 1.45 * scale)}px`,
+            minHeight: `${effectiveMinRows * Math.round(baseFontSize * 1.45 * scale) + 10}px`,
           }}
-          className={`w-full border-b border-dotted border-black bg-transparent px-1 py-0.5 font-bold text-slate-900 whitespace-pre-wrap break-words ${className}`}
+          className={`w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-900 whitespace-pre-wrap break-words ${
+            fillHeight ? 'flex-1' : ''
+          } ${className}`}
         >
           {value || ''}
         </div>
@@ -344,7 +347,7 @@ const PaperTextarea = React.memo(
           fontSize: `calc(${baseFontSize}px * ${scale})`,
           lineHeight: 1.45,
         }}
-        className={`w-full rounded-xl border border-slate-200 bg-white focus:border-[#0B7B5E] focus:ring-2 focus:ring-emerald-500/15 px-2.5 py-1.5 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none resize-none transition-colors print:rounded-none print:border-0 print:border-b print:border-dotted print:border-black print:bg-transparent print:px-1 print:py-0.5 print:placeholder:text-transparent ${
+        className={`w-full rounded-xl border border-slate-200 bg-white focus:border-[#0B7B5E] focus:ring-2 focus:ring-emerald-500/15 px-2.5 py-1.5 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none resize-none transition-colors print:placeholder:text-transparent ${
           fillHeight && !readOnly
             ? 'flex-1 h-full min-h-[115px] overflow-y-auto'
             : 'overflow-hidden'
@@ -389,7 +392,7 @@ const MetricBox = React.memo(function MetricBox({
         highlight
           ? 'bg-amber-50/70 border-amber-300 focus-within:border-amber-500'
           : 'bg-white border-slate-200 focus-within:border-[#0B7B5E]'
-      } print:p-1 print:rounded-none print:bg-transparent print:border-slate-300`}
+      }`}
     >
       <div className="flex items-center justify-between gap-1">
         <span dir="ltr" className="text-[10.5px] font-black text-slate-700 leading-tight truncate">
@@ -1886,61 +1889,9 @@ export function EntPaperSheet({
     setField('diagnosis', existing ? `${existing} + ${withStage}` : withStage);
   };
 
-  // اختصارات القفز السريع
+  // اختصارات القفز السريع تُدار الآن بشكل موحد داخل ExamJumpSidebar (Ctrl + حرف القسم أو Alt + الحرف)
   const onJumpToSectionRef = React.useRef(onJumpToSection);
   onJumpToSectionRef.current = onJumpToSection;
-
-  useEffect(() => {
-    if (isPrintOnly) return;
-    const triggerJump = (sectionId: string, focusSelector?: string) => {
-      if (onJumpToSectionRef.current) {
-        onJumpToSectionRef.current(sectionId, focusSelector);
-      } else {
-        const el = document.getElementById(sectionId);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const targetTag = (e.target as HTMLElement)?.tagName?.toUpperCase();
-      const isInputFocused =
-        targetTag === 'INPUT' ||
-        targetTag === 'TEXTAREA' ||
-        targetTag === 'SELECT' ||
-        (e.target as HTMLElement)?.isContentEditable;
-
-      const key = e.key.toUpperCase();
-      const match = (letter: string) =>
-        (e.altKey && key === letter) ||
-        (!isInputFocused && !e.ctrlKey && !e.altKey && !e.metaKey && key === letter);
-
-      if (match('V')) {
-        e.preventDefault();
-        triggerJump('section-vitals', 'input');
-      } else if (match('H')) {
-        e.preventDefault();
-        triggerJump('section-history', 'textarea');
-      } else if (match('E')) {
-        e.preventDefault();
-        triggerJump('section-examination', 'textarea');
-      } else if (match('L')) {
-        e.preventDefault();
-        triggerJump('section-labs', 'input');
-      } else if (match('S') && !e.altKey) {
-        e.preventDefault();
-        triggerJump('section-sonar', 'textarea, input');
-      } else if (match('D')) {
-        e.preventDefault();
-        triggerJump('section-diagnosis', 'textarea, input');
-      } else if (match('F')) {
-        e.preventDefault();
-        triggerJump('section-visits');
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPrintOnly]);
 
   // ملاحظات متابعة سريعة
   const getOrdinalLabel = (n: number) =>
@@ -2081,20 +2032,23 @@ export function EntPaperSheet({
         style={{
           zoom: !isPrintOnly && fontScale && fontScale !== 100 ? `${fontScale}%` : undefined,
         }}
-        className="w-full text-slate-900 select-text space-y-2.5 print:space-y-2 print:text-black"
+        className="w-full text-slate-900 select-text space-y-2.5 print:space-y-2.5"
       >
-        {/* ترويسة الطباعة الرسمية (تظهر عند الطباعة فقط دون تكرار في الشاشة) */}
-        <div className="hidden print:flex items-center justify-between border-b-2 border-black pb-2 mb-2">
+        {/* ترويسة الطباعة الرسمية (تظهر عند الطباعة/PDF فقط بنفس هوية ميدورا الأنيقة) */}
+        <div
+          data-pdf-keep="true"
+          className="hidden print:flex items-center justify-between rounded-2xl bg-[#074C3A] text-white px-4 py-2.5 shadow-2xs"
+        >
           <div>
-            <h1 className="text-lg font-black">عيادة د. عمرو — الباطنة العامة وأمراض الكلى</h1>
-            <p className="text-xs font-bold">
+            <h1 className="text-base font-black text-white">عيادة د. عمرو — الباطنة العامة وأمراض الكلى</h1>
+            <p className="text-xs font-bold text-emerald-100 mt-0.5">
               المريض: {patient?.fullName || '—'} ·{' '}
               {patient?.age ? `${patient.age} سنة` : ''}{' '}
               {patient?.gender === 'MALE' ? '· ذكر' : patient?.gender === 'FEMALE' ? '· أنثى' : ''}
               {patient?.phone ? ` · ${patient.phone}` : ''}
             </p>
           </div>
-          <div className="text-left text-xs font-mono font-bold">
+          <div className="text-left text-xs font-mono font-black text-emerald-100 bg-white/10 border border-white/20 rounded-xl px-3 py-1.5">
             <div>File #: {examData.fileNo || '—'}</div>
             <div>Date: {activeEntryDate}</div>
           </div>
@@ -2103,7 +2057,10 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         {/* 0. شريط حالة الزيارة والتاريخ (بدون تكرار اسم المريض)          */}
         {/* ============================================================== */}
-        <section className="bg-white rounded-2xl border border-slate-200 border-s-4 border-s-emerald-600 shadow-2xs px-3 py-2 space-y-1.5 print:rounded-none print:border print:border-black print:p-2">
+        <section
+          data-pdf-keep="true"
+          className="bg-white rounded-2xl border border-slate-200 border-s-4 border-s-emerald-600 shadow-2xs px-3 py-2 space-y-1.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0B7B5E] text-white font-black text-[11px]">
@@ -2250,13 +2207,14 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-vitals"
-          className="bg-white rounded-2xl border border-rose-200/80 border-s-4 border-s-rose-500 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          data-pdf-keep="true"
+          className="bg-white rounded-2xl border border-rose-200/80 border-s-4 border-s-rose-500 shadow-2xs p-3 space-y-2.5 scroll-mt-24"
         >
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
-                  <HeartPulse className="w-3.5 h-3.5 text-rose-600 print:hidden" />
+                  <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
                   <h2 className="text-xs font-black">
                     1. العلامات الحيوية ({isAddedNowMode ? 'البيانات الآن' : 'البيانات الحالية'})
                   </h2>
@@ -2315,7 +2273,7 @@ export function EntPaperSheet({
               )}
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-3 sm:grid-cols-6 print:grid-cols-6 gap-1.5">
               <MetricBox
                 inputRef={vitalsFirstInputRef}
                 label="الضغط (Sys)"
@@ -2394,7 +2352,7 @@ export function EntPaperSheet({
             </div>
 
             {showExtraVitals && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-1.5 pt-1">
                 <MetricBox
                   label="الحرارة"
                   unit="°C"
@@ -2740,12 +2698,12 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-labs"
-          className="bg-white rounded-2xl border border-indigo-200/80 border-s-4 border-s-indigo-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          className="bg-white rounded-2xl border border-indigo-200/80 border-s-4 border-s-indigo-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
-                <FlaskConical className="w-3.5 h-3.5 text-indigo-600 print:hidden" />
+                <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
                 <h2 className="text-xs font-black">
                   2. التحاليل الطبية ووظائف الكلى ({isAddedNowMode ? 'إضافة جديدة الآن' : 'الزيارة الحالية'})
                 </h2>
@@ -2827,11 +2785,11 @@ export function EntPaperSheet({
           {/* التحاليل الأساسية حسب ورقة كشف الدكتور (Chemistry · Urine · CBC · ABG) */}
           <div dir="ltr" className="space-y-2">
             {/* 1. Chemistry & Metabolic */}
-            <div className="space-y-1">
+            <div data-pdf-keep="true" className="space-y-1">
               <div className="text-[10px] font-black text-indigo-800/80 uppercase tracking-wide px-0.5">
                 Chemistry (Renal, Electrolytes, Lipids &amp; Sugar)
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 print:grid-cols-6 gap-1.5">
                 <MetricBox
                   inputRef={creatinineInputRef}
                   label="Sr. Cr"
@@ -2968,9 +2926,9 @@ export function EntPaperSheet({
             </div>
 
             {/* 2. Urine + CBC + ABG */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+            <div data-pdf-keep="true" className="grid grid-cols-1 lg:grid-cols-12 print:grid-cols-12 gap-2">
               {/* Urine */}
-              <div className="lg:col-span-4 space-y-1">
+              <div className="lg:col-span-4 print:col-span-4 space-y-1">
                 <div className="text-[10px] font-black text-teal-800/80 uppercase tracking-wide px-0.5">
                   Urine
                 </div>
@@ -3006,7 +2964,7 @@ export function EntPaperSheet({
               </div>
 
               {/* CBC */}
-              <div className="lg:col-span-4 space-y-1">
+              <div className="lg:col-span-4 print:col-span-4 space-y-1">
                 <div className="text-[10px] font-black text-rose-800/80 uppercase tracking-wide px-0.5">
                   CBC
                 </div>
@@ -3048,7 +3006,7 @@ export function EntPaperSheet({
               </div>
 
               {/* ABG */}
-              <div className="lg:col-span-4 space-y-1">
+              <div className="lg:col-span-4 print:col-span-4 space-y-1">
                 <div className="text-[10px] font-black text-sky-800/80 uppercase tracking-wide px-0.5">
                   ABG
                 </div>
@@ -3087,8 +3045,8 @@ export function EntPaperSheet({
 
           {/* باقي التحاليل التكميلية من ورقة الدكتور (LFT · 24h Prot · Cr Clearance · Bone/Iron · ESR) */}
           {showExtraLabs && (
-            <div dir="ltr" className="pt-1.5 border-t border-slate-100">
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1.5">
+            <div dir="ltr" data-pdf-keep="true" className="pt-1.5 border-t border-slate-100">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 print:grid-cols-6 gap-1.5">
                 <MetricBox label="24 hr Prot" unit="mg/24h" value={internalMed.labs.protein24h} onChange={(v) => setLab('protein24h', v)} placeholder="< 150" readOnly={isPrintOnly} />
                 <MetricBox label="Cr Clearance" unit="mL/min" value={internalMed.labs.creatinineClearance} onChange={(v) => setLab('creatinineClearance', v)} placeholder="95" readOnly={isPrintOnly} />
                 <MetricBox label="Bil (LFT)" unit="mg/dL" value={internalMed.labs.bilirubin} onChange={(v) => setLab('bilirubin', v)} placeholder="0.8" readOnly={isPrintOnly} />
@@ -3294,7 +3252,7 @@ export function EntPaperSheet({
             };
 
             return (
-              <div className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden print:rounded-none print:border-black print:bg-white">
+              <div data-pdf-keep="true" className="rounded-xl border border-indigo-200/75 bg-indigo-50/20 overflow-hidden">
                 {/* سطر آخر تحاليل سابقة بخط صغير (ظاهر دائماً تحت خالص) + زر فتح سجل التواريخ */}
                 <div className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] bg-slate-50/80">
                   <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
@@ -3513,12 +3471,13 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-examination"
-          className="bg-white rounded-2xl border border-emerald-200/80 border-s-4 border-s-emerald-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          data-pdf-keep="true"
+          className="bg-white rounded-2xl border border-emerald-200/80 border-s-4 border-s-emerald-600 shadow-2xs p-3 space-y-2.5 scroll-mt-24"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
-                <Stethoscope className="w-3.5 h-3.5 text-[#0B7B5E] print:hidden" />
+                <Stethoscope className="w-3.5 h-3.5 text-[#0B7B5E]" />
                 <h2 className="text-xs font-black">3. الفحص الإكلينيكي وخريطة الجسم</h2>
               </span>
 
@@ -3591,7 +3550,10 @@ export function EntPaperSheet({
           </div>
 
           {/* شبكة الفحص الإكلينيكي المنظمة: اليمين (الرأس/الصدر/البطن) — الوسط (الصورة الواقعية) — الشمال (الإيدين/الرجلين/الكلى) */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px_minmax(0,1fr)] gap-3 items-stretch">
+          <div
+            data-pdf-keep="true"
+            className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px_minmax(0,1fr)] print:grid-cols-[minmax(0,1fr)_236px_minmax(0,1fr)] gap-3 print:gap-2 items-stretch"
+          >
             {/* العمود الأيمن (في RTL): الرأس + الصدر + البطن */}
             <div className="flex flex-col justify-between gap-2.5">
               <div className="flex-1 flex flex-col rounded-xl border border-slate-200/90 bg-slate-50/45 p-2.5 gap-1.5">
@@ -3780,11 +3742,11 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-sonar"
-          className="bg-white rounded-2xl border border-cyan-200/80 border-s-4 border-s-cyan-600 shadow-2xs p-3 space-y-2 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          className="bg-white rounded-2xl border border-cyan-200/80 border-s-4 border-s-cyan-600 shadow-2xs p-3 space-y-2 scroll-mt-24"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-950">
-              <Waves className="w-3.5 h-3.5 text-cyan-600 print:hidden" />
+              <Waves className="w-3.5 h-3.5 text-cyan-600" />
               <h2 className="text-xs font-black">
                 4. السونار وتقرير الموجات الصوتية
               </h2>
@@ -3840,7 +3802,7 @@ export function EntPaperSheet({
           )}
 
           {/* ملخص الكلى اليمين والكلى الشمال بالسونار (ظاهر دائماً للكتابة السريعة) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-0.5">
+          <div data-pdf-keep="true" className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-2 pt-0.5">
             <div className="rounded-xl border border-cyan-200/80 bg-cyan-50/30 p-2 space-y-1">
               <span className="text-[10.5px] font-black text-cyan-950 block">
                 ملخص الكلى اليمين (Rt Kidney Summary):
@@ -3997,12 +3959,13 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-diagnosis"
-          className="bg-white rounded-2xl border border-purple-200/80 border-s-4 border-s-purple-600 shadow-2xs p-3 space-y-2 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          data-pdf-keep="true"
+          className="bg-white rounded-2xl border border-purple-200/80 border-s-4 border-s-purple-600 shadow-2xs p-3 space-y-2 scroll-mt-24"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-950">
-                <FileText className="w-3.5 h-3.5 text-purple-600 print:hidden" />
+                <FileText className="w-3.5 h-3.5 text-purple-600" />
                 <h2 className="text-xs font-black">
                   5. التشخيص والعلاج ({isAddedNowMode ? 'البيانات الآن' : 'الزيارة الحالية'})
                 </h2>
@@ -4035,8 +3998,8 @@ export function EntPaperSheet({
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
-            <div className="md:col-span-3 space-y-0.5">
+          <div className="grid grid-cols-1 md:grid-cols-4 print:grid-cols-4 gap-2 text-xs">
+            <div className="md:col-span-3 print:col-span-3 space-y-0.5">
               <span className="text-[10.5px] font-black text-slate-600 block">
                 التشخيص الطبي (Diagnosis):
               </span>
@@ -4088,11 +4051,11 @@ export function EntPaperSheet({
         {/* ============================================================== */}
         <section
           id="section-visits"
-          className="bg-white rounded-2xl border border-amber-200/80 border-s-4 border-s-amber-500 shadow-2xs p-3 space-y-2 scroll-mt-24 print:rounded-none print:border print:border-black print:p-2.5"
+          className="bg-white rounded-2xl border border-amber-200/80 border-s-4 border-s-amber-500 shadow-2xs p-3 space-y-2 scroll-mt-24"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
-              <CalendarClock className="w-3.5 h-3.5 text-amber-700 print:hidden" />
+              <CalendarClock className="w-3.5 h-3.5 text-amber-700" />
               <h2 className="text-xs font-black">
                 6. سجل المريض الكامل بالتاريخ ({unifiedHistoryCards.length})
               </h2>
@@ -4173,7 +4136,7 @@ export function EntPaperSheet({
                 for (const xl of extraLabs) labsTextParts.push(`${xl.label}: ${xl.value}`);
 
                 return (
-                  <div key={card.id} className="bg-white text-[11.5px] clinic-perf-card print:[content-visibility:visible]">
+                  <div key={card.id} data-pdf-keep="true" className="bg-white text-[11.5px] clinic-perf-card print:[content-visibility:visible]">
                     <button
                       type="button"
                       onClick={() =>
@@ -4503,8 +4466,11 @@ export function EntPaperSheet({
           )}
 
           {/* توقيع الطبيب عند الطباعة */}
-          <div className="hidden print:flex pt-2 border-t border-black items-center justify-between text-xs font-bold">
-            <span>التاريخ: {examData.date}</span>
+          <div
+            data-pdf-keep="true"
+            className="hidden print:flex mt-2 pt-2 px-3 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200 items-center justify-between text-xs font-black text-[#074C3A]"
+          >
+            <span>التاريخ: {activeEntryDate}</span>
             <span>توقيع الطبيب: {doctor?.name || 'د. عمرو · استشاري الباطنة والكلى'}</span>
           </div>
         </section>

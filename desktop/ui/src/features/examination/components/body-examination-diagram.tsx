@@ -36,13 +36,14 @@ export function BodyExaminationDiagram({
   return (
     <div
       dir={dir}
-      className="flex flex-col items-center justify-between w-full h-full p-2.5 bg-white border border-slate-200/90 rounded-2xl shadow-2xs select-none print:border-none print:shadow-none print:p-0 print:bg-transparent"
+      data-pdf-keep="true"
+      className="flex flex-col items-center justify-between w-full h-full p-2.5 bg-white border border-slate-200/90 rounded-2xl shadow-2xs select-none"
     >
-      <div className="flex items-center justify-between w-full px-1 mb-1 print:hidden">
+      <div className="flex items-center justify-between w-full px-1 mb-1">
         <span className="text-[11px] font-black text-[#074C3A] tracking-tight">
           {tr('خريطة الفحص التشريحي', 'Anatomical Exam Map')}
         </span>
-        <span className="text-[10px] font-bold text-slate-400">
+        <span className="text-[10px] font-bold text-slate-400 print:hidden">
           {tr('ارسم بالقلم ✍️', 'Draw ✍️')}
         </span>
       </div>

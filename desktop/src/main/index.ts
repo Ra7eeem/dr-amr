@@ -3,6 +3,7 @@ import path from 'path';
 import os from 'os';
 import http from 'http';
 import fs from 'fs';
+import { spawnSync } from 'child_process';
 import { autoUpdater } from 'electron-updater';
 import { ConfigManager } from './config-manager';
 import { ProcessSupervisor } from './process-supervisor';
@@ -331,7 +332,7 @@ function buildMenu() {
         },
         {
           label: 'إعادة تحميل الصفحة',
-          accelerator: 'CmdOrCtrl+R',
+          accelerator: 'F5',
           click: () => {
             BrowserWindow.getFocusedWindow()?.reload() ?? mainWindow?.reload();
           },
@@ -379,8 +380,14 @@ function buildMenu() {
         { label: 'إعادة', accelerator: 'Shift+CmdOrCtrl+Z', role: 'redo' },
         { type: 'separator' },
         { label: 'قص', accelerator: 'CmdOrCtrl+X', role: 'cut' },
-        { label: 'نسخ', accelerator: 'CmdOrCtrl+C', role: 'copy' },
-        { label: 'لصق', accelerator: 'CmdOrCtrl+V', role: 'paste' },
+        {
+          label: 'نسخ',
+          click: () => BrowserWindow.getFocusedWindow()?.webContents.copy(),
+        },
+        {
+          label: 'لصق',
+          click: () => BrowserWindow.getFocusedWindow()?.webContents.paste(),
+        },
         { label: 'حذف', role: 'delete' },
         { type: 'separator' },
         { label: 'تحديد الكل', accelerator: 'CmdOrCtrl+A', role: 'selectAll' },
@@ -981,6 +988,63 @@ ipcMain.handle('print:current-window', async (event, options?: { duplexMode?: 's
   });
 });
 
+// ─── PDF Export & Direct Share Helpers (WhatsApp / Telegram / USB / Clipboard) ───
+
+function copyFileToWindowsClipboard(filePath: string): boolean {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    if (process.platform === 'win32') {
+      const res = spawnSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          'Add-Type -AssemblyName System.Windows.Forms; $sc = New-Object System.Collections.Specialized.StringCollection; $sc.Add($env:MEDORA_CLIP_FILE); [System.Windows.Forms.Clipboard]::SetFileDropList($sc)',
+        ],
+        {
+          env: { ...process.env, MEDORA_CLIP_FILE: filePath },
+          windowsHide: true,
+          timeout: 6000,
+        }
+      );
+      return res.status === 0;
+    }
+  } catch (err: any) {
+    appLog(`⚠️ [PDF-CLIPBOARD] Failed copying file to clipboard: ${err?.message || err}`);
+  }
+  return false;
+}
+
+function normalizePhoneForWhatsApp(raw?: string): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '').replace(/^00/, '');
+  if (!digits || digits.length < 7) return '';
+  if (digits.startsWith('01') && digits.length === 11) {
+    return `2${digits}`;
+  }
+  if (digits.startsWith('1') && digits.length === 10) {
+    return `20${digits}`;
+  }
+  return digits;
+}
+
+function getAutoPdfDirectory(): string {
+  const baseDir = (() => {
+    try {
+      return app.getPath('downloads');
+    } catch {
+      try {
+        return app.getPath('desktop');
+      } catch {
+        return app.getPath('documents');
+      }
+    }
+  })();
+  const dir = path.join(baseDir, 'Medora-PDFs');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 ipcMain.handle(
   'export:current-window-pdf',
   async (
@@ -988,6 +1052,7 @@ ipcMain.handle(
     options?: {
       defaultFileName?: string;
       landscape?: boolean;
+      autoSave?: boolean;
       openFolder?: boolean;
     }
   ) => {
@@ -1006,37 +1071,55 @@ ipcMain.handle(
         .trim();
       const safeFileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
 
-      const desktopDir = (() => {
-        try {
-          return app.getPath('desktop');
-        } catch {
-          return app.getPath('documents');
-        }
-      })();
-
       const pdfBuffer = await win.webContents.printToPDF({
         printBackground: true,
+        displayHeaderFooter: false,
         pageSize: 'A4',
         landscape: Boolean(options?.landscape),
         preferCSSPageSize: true,
         margins: { top: 0, bottom: 0, left: 0, right: 0 },
       });
 
-      const saveResult = await dialog.showSaveDialog(win, {
-        title: 'حفظ ورقة الكشف كملف PDF للمشاركة عبر واتساب',
-        defaultPath: path.join(desktopDir, safeFileName),
-        filters: [{ name: 'ملف PDF', extensions: ['pdf'] }],
-      });
+      let targetPath = '';
 
-      if (saveResult.canceled || !saveResult.filePath) {
-        return { success: false, canceled: true };
+      if (options?.autoSave !== false) {
+        const pdfDir = getAutoPdfDirectory();
+        targetPath = path.join(pdfDir, safeFileName);
+        try {
+          fs.writeFileSync(targetPath, pdfBuffer);
+        } catch {
+          const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+          const base = safeFileName.replace(/\.pdf$/i, '');
+          targetPath = path.join(pdfDir, `${base}-${stamp}.pdf`);
+          fs.writeFileSync(targetPath, pdfBuffer);
+        }
+      } else {
+        const desktopDir = (() => {
+          try {
+            return app.getPath('desktop');
+          } catch {
+            return app.getPath('documents');
+          }
+        })();
+
+        const saveResult = await dialog.showSaveDialog(win, {
+          title: 'حفظ ورقة الكشف كملف PDF',
+          defaultPath: path.join(desktopDir, safeFileName),
+          filters: [{ name: 'ملف PDF', extensions: ['pdf'] }],
+        });
+
+        if (saveResult.canceled || !saveResult.filePath) {
+          return { success: false, canceled: true };
+        }
+        targetPath = saveResult.filePath;
+        fs.writeFileSync(targetPath, pdfBuffer);
       }
 
-      fs.writeFileSync(saveResult.filePath, pdfBuffer);
+      const copiedToClipboard = copyFileToWindowsClipboard(targetPath);
 
-      if (options?.openFolder !== false) {
+      if (options?.openFolder === true) {
         try {
-          shell.showItemInFolder(saveResult.filePath);
+          shell.showItemInFolder(targetPath);
         } catch {}
       }
 
@@ -1047,10 +1130,151 @@ ipcMain.handle(
         }
       }, 60);
 
-      return { success: true, canceled: false, filePath: saveResult.filePath };
+      return {
+        success: true,
+        canceled: false,
+        filePath: targetPath,
+        fileName: path.basename(targetPath),
+        sizeBytes: pdfBuffer.length,
+        copiedToClipboard,
+      };
     } catch (err: any) {
       appLog(`❌ [PDF-EXPORT] Failed exporting PDF: ${err?.message || err}`);
       return { success: false, canceled: false, error: err?.message || String(err) };
+    }
+  }
+);
+
+ipcMain.handle('pdf:copy-file-to-clipboard', async (_event, filePath: string) => {
+  const ok = copyFileToWindowsClipboard(filePath);
+  return { success: ok };
+});
+
+ipcMain.handle('pdf:open-file', async (_event, filePath: string) => {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { success: false, error: 'الملف غير موجود' };
+    }
+    const errMsg = await shell.openPath(filePath);
+    return { success: !errMsg, error: errMsg || undefined };
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('pdf:show-in-folder', async (_event, filePath: string) => {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { success: false, error: 'الملف غير موجود' };
+    }
+    shell.showItemInFolder(filePath);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle(
+  'pdf:save-copy-as',
+  async (event, sourceFilePath: string, defaultFileName?: string) => {
+    const win =
+      BrowserWindow.fromWebContents(event.sender) ||
+      BrowserWindow.getFocusedWindow() ||
+      mainWindow;
+    try {
+      if (!sourceFilePath || !fs.existsSync(sourceFilePath)) {
+        return { success: false, canceled: false, error: 'ملف الـ PDF غير موجود' };
+      }
+      const fallbackName = path.basename(sourceFilePath);
+      const desktopDir = (() => {
+        try {
+          return app.getPath('desktop');
+        } catch {
+          return app.getPath('documents');
+        }
+      })();
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: 'حفظ نسخة من ورقة الكشف (على الفلاشة USB أو أي مجلد)',
+        defaultPath: path.join(desktopDir, defaultFileName || fallbackName),
+        filters: [{ name: 'ملف PDF', extensions: ['pdf'] }],
+      };
+      const saveResult = win && !win.isDestroyed()
+        ? await dialog.showSaveDialog(win, dialogOpts)
+        : await dialog.showSaveDialog(dialogOpts);
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { success: false, canceled: true };
+      }
+
+      if (path.resolve(saveResult.filePath) !== path.resolve(sourceFilePath)) {
+        fs.copyFileSync(sourceFilePath, saveResult.filePath);
+      }
+      try {
+        shell.showItemInFolder(saveResult.filePath);
+      } catch {}
+      return { success: true, canceled: false, filePath: saveResult.filePath };
+    } catch (err: any) {
+      return { success: false, canceled: false, error: err?.message || String(err) };
+    }
+  }
+);
+
+ipcMain.handle(
+  'pdf:share-external',
+  async (
+    _event,
+    options: {
+      channel: 'whatsapp' | 'telegram';
+      filePath: string;
+      phone?: string;
+      message?: string;
+    }
+  ) => {
+    try {
+      const copiedToClipboard = copyFileToWindowsClipboard(options?.filePath || '');
+      const cleanMsg = String(options?.message || '').trim();
+      const encodedMsg = cleanMsg ? encodeURIComponent(cleanMsg) : '';
+
+      if (options?.channel === 'whatsapp') {
+        const cleanPhone = normalizePhoneForWhatsApp(options?.phone);
+        if (cleanPhone) {
+          const url = `https://wa.me/${cleanPhone}${encodedMsg ? `?text=${encodedMsg}` : ''}`;
+          await shell.openExternal(url);
+        } else {
+          try {
+            await shell.openExternal(
+              `whatsapp://send${encodedMsg ? `?text=${encodedMsg}` : ''}`
+            );
+          } catch {
+            await shell.openExternal('https://web.whatsapp.com');
+          }
+        }
+        return { success: true, copiedToClipboard };
+      }
+
+      if (options?.channel === 'telegram') {
+        const rawTarget = String(options?.phone || '').trim();
+        if (rawTarget.startsWith('@') && rawTarget.length > 2) {
+          const handle = rawTarget.slice(1).replace(/[^\w]/g, '');
+          await shell.openExternal(`https://t.me/${handle}`);
+        } else {
+          const cleanPhone = normalizePhoneForWhatsApp(rawTarget);
+          if (cleanPhone) {
+            await shell.openExternal(`https://t.me/+${cleanPhone}`);
+          } else {
+            try {
+              await shell.openExternal('tg://');
+            } catch {
+              await shell.openExternal('https://web.telegram.org');
+            }
+          }
+        }
+        return { success: true, copiedToClipboard };
+      }
+
+      return { success: false, copiedToClipboard, error: 'Unsupported channel' };
+    } catch (err: any) {
+      return { success: false, copiedToClipboard: false, error: err?.message || String(err) };
     }
   }
 );

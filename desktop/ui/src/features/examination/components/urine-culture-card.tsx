@@ -566,9 +566,10 @@ export const UrineCultureCard = React.memo(function UrineCultureCard({
     return (
       <div
         dir="ltr"
-        className="rounded-none border border-black p-2 space-y-1.5 text-xs bg-white text-left"
+        data-pdf-keep="true"
+        className="rounded-xl border border-teal-200/90 p-2.5 space-y-1.5 text-xs bg-teal-50/25 text-left"
       >
-        <div className="font-black text-black border-b border-black/30 pb-1">
+        <div className="font-black text-teal-950 border-b border-teal-200/80 pb-1">
           B. Microbiology — Urine Culture &amp; Sensitivity (C/S)
         </div>
         {printCultures.map((c, idx) => (

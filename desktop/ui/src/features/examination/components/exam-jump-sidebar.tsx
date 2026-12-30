@@ -53,8 +53,8 @@ const JUMP_SECTIONS: Array<{
     letter: 'V',
     sectionId: 'section-vitals',
     focusSelector: 'input',
-    title: 'العلامات الحيوية Vitals (اضغط V أو Alt+V)',
-    tooltip: 'Vitals & BMI (V)',
+    title: 'العلامات الحيوية Vitals (Ctrl+V أو Alt+V)',
+    tooltip: 'Vitals & BMI (Ctrl+V)',
     colorClass: 'bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-800 border-rose-200',
   },
   {
@@ -62,8 +62,8 @@ const JUMP_SECTIONS: Array<{
     letter: 'H',
     sectionId: 'section-history',
     focusSelector: 'textarea',
-    title: 'الشكوى والتاريخ المرضي History (اضغط H أو Alt+H)',
-    tooltip: 'Complaint & History (H)',
+    title: 'الشكوى والتاريخ المرضي History (Ctrl+H أو Alt+H)',
+    tooltip: 'Complaint & History (Ctrl+H)',
     colorClass: 'bg-sky-50 hover:bg-sky-600 hover:text-white text-sky-800 border-sky-200',
   },
   {
@@ -71,26 +71,26 @@ const JUMP_SECTIONS: Array<{
     letter: 'L',
     sectionId: 'section-labs',
     focusSelector: 'input',
-    title: 'التحاليل و eGFR Labs (اضغط L أو Alt+L)',
-    tooltip: 'Renal Labs & eGFR (L)',
+    title: 'التحاليل و eGFR Labs (Ctrl+L أو Alt+L)',
+    tooltip: 'Renal Labs & eGFR (Ctrl+L)',
     colorClass: 'bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 border-indigo-200',
   },
   {
     id: 'examination',
     letter: 'E',
     sectionId: 'section-examination',
-    focusSelector: 'input, textarea',
-    title: 'الفحص الإكلينيكي وخريطة الجسم Exam (اضغط E أو Alt+E)',
-    tooltip: 'Clinical Exam & Body Map (E)',
+    focusSelector: 'textarea, input',
+    title: 'الفحص الإكلينيكي وخريطة الجسم Exam (Ctrl+E أو Alt+E)',
+    tooltip: 'Clinical Exam & Body Map (Ctrl+E)',
     colorClass: 'bg-emerald-50 hover:bg-[#0B7B5E] hover:text-white text-[#0B7B5E] border-emerald-200',
   },
   {
     id: 'sonar',
     letter: 'S',
     sectionId: 'section-sonar',
-    focusSelector: 'input, textarea',
-    title: 'جهاز السونار المباشر وتقرير الأشعة Sonar (اضغط S أو Alt+S)',
-    tooltip: 'Live Sonar & US Report (S)',
+    focusSelector: 'textarea, input',
+    title: 'جهاز السونار المباشر وتقرير الأشعة Sonar (Ctrl+S)',
+    tooltip: 'Live Sonar & US Report (Ctrl+S)',
     colorClass: 'bg-cyan-50 hover:bg-cyan-600 hover:text-white text-cyan-800 border-cyan-300',
   },
   {
@@ -98,8 +98,8 @@ const JUMP_SECTIONS: Array<{
     letter: 'D',
     sectionId: 'section-diagnosis',
     focusSelector: 'textarea, input',
-    title: 'التشخيص وخطة العلاج Diagnosis (اضغط D أو Alt+D)',
-    tooltip: 'Diagnosis & Plan (D)',
+    title: 'التشخيص وخطة العلاج Diagnosis (Ctrl+D أو Alt+D)',
+    tooltip: 'Diagnosis & Plan (Ctrl+D)',
     colorClass: 'bg-purple-50 hover:bg-purple-600 hover:text-white text-purple-800 border-purple-200',
   },
   {
@@ -107,8 +107,8 @@ const JUMP_SECTIONS: Array<{
     letter: 'F',
     sectionId: 'section-visits',
     focusSelector: 'textarea, input',
-    title: 'سجل الزيارات Follow-up Visits (اضغط F أو Alt+F)',
-    tooltip: 'Visits History (F)',
+    title: 'سجل الزيارات Follow-up Visits (Ctrl+F أو Alt+F)',
+    tooltip: 'Visits History (Ctrl+F)',
     colorClass: 'bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-800 border-amber-200',
   },
 ];
@@ -131,6 +131,56 @@ export function ExamJumpSidebar({
 }: ExamJumpSidebarProps) {
   const [colorPopoverMode, setColorPopoverMode] = useState<'text' | 'label' | null>(null);
   const colorPanelRef = useRef<HTMLDivElement | null>(null);
+  const onJumpRef = useRef(onJumpToSection);
+  const onGoToRxRef = useRef(onGoToPrescription);
+  onJumpRef.current = onJumpToSection;
+  onGoToRxRef.current = onGoToPrescription;
+
+  // اختصارات الكيبورد السريعة للانتقال بين الأقسام: Ctrl + حرف القسم (أو Alt + الحرف) — تدعم الكيبورد العربي والإنجليزي
+  useEffect(() => {
+    const handleJumpKeyDown = (e: KeyboardEvent) => {
+      if (e.shiftKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+
+      const target = e.target as HTMLElement | null;
+      const targetTag = target?.tagName?.toUpperCase() || '';
+      const isInputFocused =
+        targetTag === 'INPUT' ||
+        targetTag === 'TEXTAREA' ||
+        targetTag === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+
+      const code = e.code || '';
+      const keyUpper = (e.key || '').toUpperCase();
+      const physicalLetter = code.startsWith('Key') && code.length === 4 ? code.slice(3) : keyUpper;
+
+      const isCtrlJump = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const isAltJump = e.altKey && !e.ctrlKey && !e.metaKey;
+      const isBareJump = !isInputFocused && !e.ctrlKey && !e.altKey && !e.metaKey;
+
+      if (!isCtrlJump && !isAltJump && !isBareJump) return;
+
+      if ((isCtrlJump || isAltJump) && physicalLetter === 'R') {
+        e.preventDefault();
+        e.stopPropagation();
+        onGoToRxRef.current();
+        return;
+      }
+
+      // في هذا البرنامج Alt+S محجوزة للحفظ السريع؛ بينما Ctrl+S أو S وحدها تنقل لقسم السونار
+      if (isAltJump && physicalLetter === 'S') return;
+
+      const matched = JUMP_SECTIONS.find((sec) => sec.letter === physicalLetter);
+      if (!matched) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      onJumpRef.current(matched.sectionId, matched.focusSelector);
+    };
+
+    window.addEventListener('keydown', handleJumpKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleJumpKeyDown, { capture: true });
+  }, []);
 
   useEffect(() => {
     if (!colorPopoverMode) return;
@@ -158,8 +208,9 @@ export function ExamJumpSidebar({
       aria-label="اختصارات الانتقال السريع"
       className="sticky top-[62px] md:top-20 z-30 print:hidden shrink-0 w-full md:w-10 flex flex-row md:flex-col flex-wrap items-center justify-center gap-1 p-1 md:py-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-xl shadow-md transition-all"
     >
-      <div className="text-[8px] font-black text-slate-400 uppercase tracking-wider px-1 md:pb-1 md:border-b border-slate-200 text-center select-none font-sans">
-        JUMP
+      <div className="text-[8px] font-black text-slate-400 uppercase tracking-wider px-1 md:pb-1 md:border-b border-slate-200 text-center select-none font-sans leading-tight">
+        <div>JUMP</div>
+        <div className="text-[7px] text-[#0B7B5E] font-mono">Ctrl+</div>
       </div>
 
       {JUMP_SECTIONS.map((sec) => {
@@ -196,7 +247,7 @@ export function ExamJumpSidebar({
       <button
         type="button"
         onClick={onGoToPrescription}
-        title="الروشتة الطبية (اضغط Alt+R)"
+        title="الروشتة الطبية (Ctrl+R أو Alt+R)"
         className={`group relative w-7 h-7 rounded-lg border flex items-center justify-center font-black text-[10px] font-sans transition-all cursor-pointer shadow-xs active:scale-95 md:mt-0.5 ${
           activeTab === 'prescription'
             ? 'bg-[#074C3A] text-white border-emerald-300 ring-2 ring-emerald-500/40'
@@ -205,7 +256,7 @@ export function ExamJumpSidebar({
       >
         <span>Rx</span>
         <span className="hidden md:block absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-[10px] font-bold rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50 font-sans">
-          الروشتة الطبية (Alt+R)
+          الروشتة الطبية (Ctrl+R)
         </span>
       </button>
 

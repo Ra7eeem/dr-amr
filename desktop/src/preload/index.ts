@@ -18,8 +18,30 @@ export interface IElectronAPI {
   exportCurrentWindowPdf: (options?: {
     defaultFileName?: string;
     landscape?: boolean;
+    autoSave?: boolean;
     openFolder?: boolean;
-  }) => Promise<{ success: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+  }) => Promise<{
+    success: boolean;
+    canceled?: boolean;
+    filePath?: string;
+    fileName?: string;
+    sizeBytes?: number;
+    copiedToClipboard?: boolean;
+    error?: string;
+  }>;
+  pdfCopyFileToClipboard: (filePath: string) => Promise<{ success: boolean }>;
+  pdfOpenFile: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+  pdfShowInFolder: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+  pdfSaveCopyAs: (
+    sourceFilePath: string,
+    defaultFileName?: string
+  ) => Promise<{ success: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+  pdfShareExternal: (options: {
+    channel: 'whatsapp' | 'telegram';
+    filePath: string;
+    phone?: string;
+    message?: string;
+  }) => Promise<{ success: boolean; copiedToClipboard?: boolean; error?: string }>;
   triggerBackup: () => Promise<any>;
   restoreBackup: (filePath: string) => Promise<any>;
   selectBackupFile: () => Promise<string | null>;
@@ -66,8 +88,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   exportCurrentWindowPdf: (options?: {
     defaultFileName?: string;
     landscape?: boolean;
+    autoSave?: boolean;
     openFolder?: boolean;
   }) => ipcRenderer.invoke('export:current-window-pdf', options),
+  pdfCopyFileToClipboard: (filePath: string) =>
+    ipcRenderer.invoke('pdf:copy-file-to-clipboard', filePath),
+  pdfOpenFile: (filePath: string) => ipcRenderer.invoke('pdf:open-file', filePath),
+  pdfShowInFolder: (filePath: string) => ipcRenderer.invoke('pdf:show-in-folder', filePath),
+  pdfSaveCopyAs: (sourceFilePath: string, defaultFileName?: string) =>
+    ipcRenderer.invoke('pdf:save-copy-as', sourceFilePath, defaultFileName),
+  pdfShareExternal: (options: {
+    channel: 'whatsapp' | 'telegram';
+    filePath: string;
+    phone?: string;
+    message?: string;
+  }) => ipcRenderer.invoke('pdf:share-external', options),
   triggerBackup: () => ipcRenderer.invoke('backup:trigger'),
   restoreBackup: (filePath: string) => ipcRenderer.invoke('backup:restore', filePath),
   selectBackupFile: () => ipcRenderer.invoke('dialog:select-backup-file'),
