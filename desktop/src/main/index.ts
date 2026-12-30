@@ -981,6 +981,80 @@ ipcMain.handle('print:current-window', async (event, options?: { duplexMode?: 's
   });
 });
 
+ipcMain.handle(
+  'export:current-window-pdf',
+  async (
+    event,
+    options?: {
+      defaultFileName?: string;
+      landscape?: boolean;
+      openFolder?: boolean;
+    }
+  ) => {
+    const win =
+      BrowserWindow.fromWebContents(event.sender) ||
+      BrowserWindow.getFocusedWindow() ||
+      mainWindow;
+    if (!win || win.isDestroyed()) {
+      return { success: false, canceled: false, error: 'Window unavailable' };
+    }
+
+    try {
+      const rawName = String(options?.defaultFileName || 'examination-sheet.pdf')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const safeFileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+
+      const desktopDir = (() => {
+        try {
+          return app.getPath('desktop');
+        } catch {
+          return app.getPath('documents');
+        }
+      })();
+
+      const pdfBuffer = await win.webContents.printToPDF({
+        printBackground: true,
+        pageSize: 'A4',
+        landscape: Boolean(options?.landscape),
+        preferCSSPageSize: true,
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      });
+
+      const saveResult = await dialog.showSaveDialog(win, {
+        title: 'حفظ ورقة الكشف كملف PDF للمشاركة عبر واتساب',
+        defaultPath: path.join(desktopDir, safeFileName),
+        filters: [{ name: 'ملف PDF', extensions: ['pdf'] }],
+      });
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { success: false, canceled: true };
+      }
+
+      fs.writeFileSync(saveResult.filePath, pdfBuffer);
+
+      if (options?.openFolder !== false) {
+        try {
+          shell.showItemInFolder(saveResult.filePath);
+        } catch {}
+      }
+
+      setTimeout(() => {
+        if (!win.isDestroyed()) {
+          win.focus();
+          win.webContents.focus();
+        }
+      }, 60);
+
+      return { success: true, canceled: false, filePath: saveResult.filePath };
+    } catch (err: any) {
+      appLog(`❌ [PDF-EXPORT] Failed exporting PDF: ${err?.message || err}`);
+      return { success: false, canceled: false, error: err?.message || String(err) };
+    }
+  }
+);
+
 ipcMain.handle('license:get-machine-id', async () => {
   return LicenseManager.getMachineId();
 });

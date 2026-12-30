@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, RotateCcw, Tag, X } from 'lucide-react';
 
 interface ExamJumpSidebarProps {
   activeTab: 'exam' | 'prescription';
@@ -8,9 +9,35 @@ interface ExamJumpSidebarProps {
   onGoToPrescription: () => void;
   fontScale?: number;
   onFontScaleChange?: (scale: number) => void;
+  textColor?: string;
+  onTextColorChange?: (color: string) => void;
+  labelColor?: string;
+  onLabelColorChange?: (color: string) => void;
   sonarNewCount?: number;
   sonarWatching?: boolean;
 }
+
+const TEXT_COLOR_PRESETS: Array<{ label: string; value: string; swatch: string }> = [
+  { label: 'الافتراضي (أسود)', value: '', swatch: '#0F172A' },
+  { label: 'أزرق حبر طبي', value: '#1D4ED8', swatch: '#1D4ED8' },
+  { label: 'كحلي داكن', value: '#1E3A8A', swatch: '#1E3A8A' },
+  { label: 'أخضر زمردي', value: '#047857', swatch: '#047857' },
+  { label: 'عنابي طبي', value: '#9F1239', swatch: '#9F1239' },
+  { label: 'أحمر داكن', value: '#B91C1C', swatch: '#B91C1C' },
+  { label: 'بنفسجي ملكي', value: '#6D28D9', swatch: '#6D28D9' },
+  { label: 'بني داكن', value: '#92400E', swatch: '#92400E' },
+];
+
+const LABEL_COLOR_PRESETS: Array<{ label: string; value: string; swatch: string }> = [
+  { label: 'ألوان النظام الافتراضية', value: '', swatch: '#0B7B5E' },
+  { label: 'أخضر ميدورا', value: '#074C3A', swatch: '#074C3A' },
+  { label: 'كحلي ملكي', value: '#1E3A8A', swatch: '#1E3A8A' },
+  { label: 'عنابي داكن', value: '#881337', swatch: '#881337' },
+  { label: 'بنفسجي داكن', value: '#5B21B6', swatch: '#5B21B6' },
+  { label: 'تركواز داكن', value: '#0E7490', swatch: '#0E7490' },
+  { label: 'برتقالي داكن', value: '#9A3412', swatch: '#9A3412' },
+  { label: 'أسود خالص', value: '#000000', swatch: '#000000' },
+];
 
 const JUMP_SECTIONS: Array<{
   id: string;
@@ -95,9 +122,36 @@ export function ExamJumpSidebar({
   onGoToPrescription,
   fontScale = 100,
   onFontScaleChange,
+  textColor = '',
+  onTextColorChange,
+  labelColor = '',
+  onLabelColorChange,
   sonarNewCount = 0,
   sonarWatching = false,
 }: ExamJumpSidebarProps) {
+  const [colorPopoverMode, setColorPopoverMode] = useState<'text' | 'label' | null>(null);
+  const colorPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!colorPopoverMode) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (colorPanelRef.current && !colorPanelRef.current.contains(e.target as Node)) {
+        setColorPopoverMode(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setColorPopoverMode(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [colorPopoverMode]);
+
+  const showColorControls = Boolean(onTextColorChange || onLabelColorChange);
+
   return (
     <aside
       dir="ltr"
@@ -154,6 +208,215 @@ export function ExamJumpSidebar({
           الروشتة الطبية (Alt+R)
         </span>
       </button>
+
+      {/* أداة تخصيص لون كتابة الطبيب ولون العناوين (فوق تكبير الخط مباشرة) */}
+      {showColorControls && (
+        <div
+          ref={colorPanelRef}
+          className="relative flex flex-row md:flex-col items-center gap-1 md:pt-1 md:border-t border-slate-200 md:mt-0.5 pl-1 md:pl-0 border-l md:border-l-0 select-none font-sans"
+        >
+          {onTextColorChange && (
+            <button
+              type="button"
+              onClick={() => setColorPopoverMode((cur) => (cur === 'text' ? null : 'text'))}
+              title="لون كتابة الطبيب داخل ورقة الكشف"
+              aria-label="تغيير لون خط الكتابة"
+              aria-expanded={colorPopoverMode === 'text'}
+              className={`group relative w-7 h-7 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+                colorPopoverMode === 'text'
+                  ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-300'
+                  : textColor
+                  ? 'bg-blue-50/70 border-blue-300 hover:border-blue-500'
+                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span
+                className="text-[11px] font-black leading-none"
+                style={{ color: textColor || '#0F172A' }}
+              >
+                A
+              </span>
+              <span
+                className="w-4 h-1.5 rounded-full border border-black/15"
+                style={{ backgroundColor: textColor || '#0F172A' }}
+              />
+              <span className="hidden md:block absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-[10px] font-bold rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50">
+                لون الكتابة (كلام الطبيب)
+              </span>
+            </button>
+          )}
+
+          {onLabelColorChange && (
+            <button
+              type="button"
+              onClick={() => setColorPopoverMode((cur) => (cur === 'label' ? null : 'label'))}
+              title="لون العناوين والليبلز في ورقة الكشف"
+              aria-label="تغيير لون العناوين والليبلز"
+              aria-expanded={colorPopoverMode === 'label'}
+              className={`group relative w-7 h-7 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+                colorPopoverMode === 'label'
+                  ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-300'
+                  : labelColor
+                  ? 'bg-emerald-50/70 border-emerald-300 hover:border-emerald-500'
+                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <Tag
+                className="w-3 h-3 stroke-[2.5]"
+                style={{ color: labelColor || '#0B7B5E' }}
+              />
+              <span
+                className="w-4 h-1.5 rounded-full border border-black/15"
+                style={{ backgroundColor: labelColor || '#0B7B5E' }}
+              />
+              <span className="hidden md:block absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-[10px] font-bold rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50">
+                لون العناوين والليبلز
+              </span>
+            </button>
+          )}
+
+          {colorPopoverMode && (
+            <div
+              dir="rtl"
+              className="absolute top-full mt-2 left-0 md:top-0 md:mt-0 md:left-full md:ml-2 z-50 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-3 space-y-3 text-right"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="text-xs font-black text-slate-900">
+                  تخصيص ألوان ورقة الكشف
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setColorPopoverMode(null)}
+                  className="w-6 h-6 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                  title="إغلاق"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* 1. لون كتابة الطبيب (المدخلات) */}
+              {onTextColorChange && (
+                <div
+                  className={`space-y-1.5 p-2 rounded-xl border transition-colors ${
+                    colorPopoverMode === 'text'
+                      ? 'bg-blue-50/60 border-blue-200'
+                      : 'bg-slate-50/60 border-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-800">
+                      1. لون كتابة الطبيب (المدخلات)
+                    </span>
+                    <label
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer"
+                      title="اختيار أي لون مخصص"
+                    >
+                      <span>لون آخر</span>
+                      <input
+                        type="color"
+                        value={textColor || '#1D4ED8'}
+                        onChange={(e) => onTextColorChange(e.target.value)}
+                        className="w-5 h-5 rounded border border-slate-300 cursor-pointer p-0 bg-transparent"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-8 gap-1">
+                    {TEXT_COLOR_PRESETS.map((preset) => {
+                      const active = textColor === preset.value;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => onTextColorChange(preset.value)}
+                          title={preset.label}
+                          className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-transform cursor-pointer hover:scale-110 ${
+                            active ? 'ring-2 ring-offset-1 ring-blue-500 border-white' : 'border-black/15'
+                          }`}
+                          style={{ backgroundColor: preset.swatch }}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. لون العناوين / الليبلز */}
+              {onLabelColorChange && (
+                <div
+                  className={`space-y-1.5 p-2 rounded-xl border transition-colors ${
+                    colorPopoverMode === 'label'
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-slate-50/60 border-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-800">
+                      2. لون العناوين والليبلز
+                    </span>
+                    <label
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                      title="اختيار أي لون مخصص للعناوين"
+                    >
+                      <span>لون آخر</span>
+                      <input
+                        type="color"
+                        value={labelColor || '#074C3A'}
+                        onChange={(e) => onLabelColorChange(e.target.value)}
+                        className="w-5 h-5 rounded border border-slate-300 cursor-pointer p-0 bg-transparent"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-8 gap-1">
+                    {LABEL_COLOR_PRESETS.map((preset) => {
+                      const active = labelColor === preset.value;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => onLabelColorChange(preset.value)}
+                          title={preset.label}
+                          className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-transform cursor-pointer hover:scale-110 ${
+                            active ? 'ring-2 ring-offset-1 ring-emerald-500 border-white' : 'border-black/15'
+                          }`}
+                          style={{ backgroundColor: preset.swatch }}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* معاينة مباشرة */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-[11px] space-y-0.5">
+                <div className="font-black" style={{ color: labelColor || '#074C3A' }}>
+                  التشخيص / Diagnosis:
+                </div>
+                <div className="font-bold" style={{ color: textColor || '#0F172A' }}>
+                  نموذج لكتابة الطبيب في الورقة وملف PDF
+                </div>
+              </div>
+
+              {(textColor || labelColor) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTextColorChange?.('');
+                    onLabelColorChange?.('');
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>إعادة الألوان الافتراضية</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* أزرار تكبير وتصغير حجم الخط */}
       {onFontScaleChange && (

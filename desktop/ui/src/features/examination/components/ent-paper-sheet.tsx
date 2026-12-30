@@ -309,6 +309,22 @@ const PaperTextarea = React.memo(
       return () => ro.disconnect();
     }, [readOnly, fillHeight, syncHeight]);
 
+    if (readOnly) {
+      return (
+        <div
+          data-exam-value="true"
+          style={{
+            fontSize: `calc(${baseFontSize}px * ${scale})`,
+            lineHeight: 1.45,
+            minHeight: `${rows * Math.round(baseFontSize * 1.45 * scale)}px`,
+          }}
+          className={`w-full border-b border-dotted border-black bg-transparent px-1 py-0.5 font-bold text-slate-900 whitespace-pre-wrap break-words ${className}`}
+        >
+          {value || ''}
+        </div>
+      );
+    }
+
     return (
       <textarea
         ref={ref}

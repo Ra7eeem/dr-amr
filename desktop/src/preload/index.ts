@@ -15,6 +15,11 @@ export interface IElectronAPI {
   printPrescription: (htmlContent: string) => Promise<boolean>;
   printReceipt: (htmlContent: string) => Promise<boolean>;
   printCurrentWindow: (options?: { duplexMode?: 'simplex' | 'longEdge' | 'shortEdge' }) => Promise<boolean>;
+  exportCurrentWindowPdf: (options?: {
+    defaultFileName?: string;
+    landscape?: boolean;
+    openFolder?: boolean;
+  }) => Promise<{ success: boolean; canceled?: boolean; filePath?: string; error?: string }>;
   triggerBackup: () => Promise<any>;
   restoreBackup: (filePath: string) => Promise<any>;
   selectBackupFile: () => Promise<string | null>;
@@ -58,6 +63,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   printReceipt: (html: string) => ipcRenderer.invoke('print:receipt', html),
   printCurrentWindow: (options?: { duplexMode?: 'simplex' | 'longEdge' | 'shortEdge' }) =>
     ipcRenderer.invoke('print:current-window', options),
+  exportCurrentWindowPdf: (options?: {
+    defaultFileName?: string;
+    landscape?: boolean;
+    openFolder?: boolean;
+  }) => ipcRenderer.invoke('export:current-window-pdf', options),
   triggerBackup: () => ipcRenderer.invoke('backup:trigger'),
   restoreBackup: (filePath: string) => ipcRenderer.invoke('backup:restore', filePath),
   selectBackupFile: () => ipcRenderer.invoke('dialog:select-backup-file'),

@@ -11,6 +11,7 @@ import {
   Save,
   CheckCircle2,
   Printer,
+  FileDown,
   Stethoscope,
   Pill,
   User,
@@ -389,6 +390,7 @@ export function EntExaminationForm({
   const [isFinishing, setIsFinishing] = useState(false);
   const [isAdmitting, setIsAdmitting] = useState(false);
   const [isPrintExamMounted, setIsPrintExamMounted] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [currentStatus, setCurrentStatus] = useState<string>(appointment?.status || 'IN_PROGRESS');
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [patientRxHistory, setPatientRxHistory] = useState<any[]>([]);
@@ -442,6 +444,50 @@ export function EntExaminationForm({
       localStorage.setItem('clinic:exam-font-scale', String(scale));
     } catch {}
   };
+
+  // ألوان مخصصة لكتابة الطبيب وللعناوين في ورقة الكشف (تحفظ تلقائياً وتُطبق على الشاشة والطباعة وملف PDF)
+  const [examTextColor, setExamTextColor] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem('clinic:exam-text-color') || '';
+      } catch {}
+    }
+    return '';
+  });
+
+  const [examLabelColor, setExamLabelColor] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem('clinic:exam-label-color') || '';
+      } catch {}
+    }
+    return '';
+  });
+
+  const handleExamTextColorChange = (color: string) => {
+    setExamTextColor(color);
+    try {
+      if (color) localStorage.setItem('clinic:exam-text-color', color);
+      else localStorage.removeItem('clinic:exam-text-color');
+    } catch {}
+  };
+
+  const handleExamLabelColorChange = (color: string) => {
+    setExamLabelColor(color);
+    try {
+      if (color) localStorage.setItem('clinic:exam-label-color', color);
+      else localStorage.removeItem('clinic:exam-label-color');
+    } catch {}
+  };
+
+  const examColorScopeStyle = useMemo(
+    () =>
+      ({
+        ...(examTextColor ? { '--exam-input-color': examTextColor } : {}),
+        ...(examLabelColor ? { '--exam-label-color': examLabelColor } : {}),
+      }) as React.CSSProperties,
+    [examTextColor, examLabelColor]
+  );
 
   // استجابة فورية لتغيير تبويب الرابط (tab=prescription أو tab=exam)
   useEffect(() => {
@@ -1036,6 +1082,79 @@ export function EntExaminationForm({
     }, 120);
   };
 
+  // تصدير ورقة الكشف كملف PDF جاهز للإرسال السريع عبر واتساب
+  const handleExportExamPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    const patientNameClean = String(
+      effectivePatient?.fullName || patient?.fullName || 'patient'
+    )
+      .replace(/[<>:"/\\|?*]/g, ' ')
+      .replace(/\s+/g, '-')
+      .trim();
+    const visitDateClean = String(
+      examData.activeEntryDate || examData.date || appointment?.clinicDate || getClinicTodayDate()
+    ).slice(0, 10);
+    const defaultFileName = `ورقة-كشف-${patientNameClean}-${visitDateClean}.pdf`;
+
+    try {
+      flushSync(() => {
+        setPrintTarget('exam');
+        setIsPrintExamMounted(true);
+      });
+      if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+        await (document as any).fonts.ready.catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 180));
+
+      const electronApi = (window as any).electronAPI;
+      if (electronApi?.exportCurrentWindowPdf) {
+        const res = await electronApi.exportCurrentWindowPdf({
+          defaultFileName,
+          openFolder: true,
+        });
+        if (res?.success) {
+          toast.success(
+            tr(
+              'تم حفظ ورقة الكشف PDF وفتح المجلد — اسحب الملف مباشرة إلى واتساب ✓',
+              'Examination PDF saved & folder opened — drag it straight into WhatsApp ✓'
+            ),
+            {
+              duration: 7000,
+              action: {
+                label: tr('فتح واتساب ويب', 'Open WhatsApp Web'),
+                onClick: () => window.open('https://web.whatsapp.com', '_blank'),
+              },
+            }
+          );
+        } else if (!res?.canceled) {
+          toast.error(
+            res?.error ||
+              tr('تعذر تصدير ملف PDF، يرجى المحاولة مرة أخرى', 'Failed to export PDF')
+          );
+        }
+      } else {
+        const prevTitle = document.title;
+        document.title = defaultFileName.replace(/\.pdf$/i, '');
+        toast.info(
+          tr(
+            'اختر "Save as PDF" من نافذة الطباعة لحفظ ورقة الكشف ومشاركتها عبر واتساب',
+            'Choose "Save as PDF" in the print dialog to export and share via WhatsApp'
+          )
+        );
+        window.print();
+        setTimeout(() => {
+          document.title = prevTitle;
+        }, 1000);
+      }
+    } catch {
+      toast.error(tr('حدث خطأ أثناء تصدير ورقة الكشف PDF', 'Error exporting examination PDF'));
+    } finally {
+      setIsPrintExamMounted(false);
+      setIsExportingPdf(false);
+    }
+  };
+
   // طباعة الروشتة الطبية (كاملة، أو الوجه فقط، أو الظهر فقط، أو Duplex)
   const handlePrintRx = (
     mode: 'full' | 'plain' = 'full',
@@ -1339,6 +1458,23 @@ export function EntExaminationForm({
               <span>{tr('طباعة', 'Print')}</span>
             </button>
 
+            {activeTab === 'exam' && (
+              <button
+                type="button"
+                onClick={() => void handleExportExamPdf()}
+                disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#074C3A] text-xs font-black transition-all shadow-2xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                title={tr('تصدير ورقة الكشف كملف PDF لمشاركتها سريعاً على واتساب', 'Export examination sheet as PDF to share on WhatsApp')}
+              >
+                <FileDown className={`w-3.5 h-3.5 text-emerald-700 ${isExportingPdf ? 'animate-bounce' : ''}`} />
+                <span>
+                  {isExportingPdf
+                    ? tr('جاري التصدير...', 'Exporting...')
+                    : tr('تصدير PDF (واتساب)', 'Export PDF')}
+                </span>
+              </button>
+            )}
+
             {!isReceptionUser && (
               <button
                 type="button"
@@ -1482,6 +1618,10 @@ export function EntExaminationForm({
           }}
           fontScale={examFontScale}
           onFontScaleChange={handleFontScaleChange}
+          textColor={examTextColor}
+          onTextColorChange={handleExamTextColorChange}
+          labelColor={examLabelColor}
+          onLabelColorChange={handleExamLabelColorChange}
           sonarNewCount={sonarWatcher.newFileNames.length}
           sonarWatching={sonarWatcher.state.isWatching}
         />
@@ -1490,28 +1630,35 @@ export function EntExaminationForm({
           {/* الحالة A: استمارة الكشف الطبي (الباطنة والكلى + السونار المباشر) */}
           <div className={activeTab === 'exam' ? 'space-y-6 print:hidden' : 'hidden'}>
 
-            <EntPaperSheet
-              examData={examData}
-              patient={effectivePatient}
-              doctor={doctor}
-              previousVisits={previousVisits}
-              receptionBp={receptionBp}
-              onChange={setExamData}
-              onFileNoCommit={handleFileNoCommit}
-              onRequestQuickSave={triggerQuickSave}
-              onGoToPrescription={handleProceedToPrescription}
-              onJumpToSection={handleJumpToExamSection}
-              patientRxHistory={patientRxHistory}
-              currentVisitId={currentVisitId}
-              currentAppointmentId={targetAppointmentId}
-              fontScale={examFontScale}
-              onFontScaleChange={handleFontScaleChange}
-              sonarWatcher={sonarWatcher}
-            />
+            <div
+              className="exam-color-scope"
+              style={examColorScopeStyle}
+              data-has-custom-input-color={examTextColor ? 'true' : undefined}
+              data-has-custom-label-color={examLabelColor ? 'true' : undefined}
+            >
+              <EntPaperSheet
+                examData={examData}
+                patient={effectivePatient}
+                doctor={doctor}
+                previousVisits={previousVisits}
+                receptionBp={receptionBp}
+                onChange={setExamData}
+                onFileNoCommit={handleFileNoCommit}
+                onRequestQuickSave={triggerQuickSave}
+                onGoToPrescription={handleProceedToPrescription}
+                onJumpToSection={handleJumpToExamSection}
+                patientRxHistory={patientRxHistory}
+                currentVisitId={currentVisitId}
+                currentAppointmentId={targetAppointmentId}
+                fontScale={examFontScale}
+                onFontScaleChange={handleFontScaleChange}
+                sonarWatcher={sonarWatcher}
+              />
+            </div>
 
             {/* شريط الإجراءات في أسفل استمارة الكشف */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={handlePrintExam}
@@ -1520,6 +1667,21 @@ export function EntExaminationForm({
                 >
                   <Printer className="w-4 h-4 text-[#0B7B5E]" />
                   <span>{tr('طباعة استمارة الكشف (وش وضهر A4)', 'Print Exam Sheet (Duplex A4)')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleExportExamPdf()}
+                  disabled={isExportingPdf}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-teal-300 bg-teal-50/90 hover:bg-teal-100 text-teal-900 text-xs font-black transition-all shadow-2xs cursor-pointer disabled:opacity-60"
+                  title={tr('تصدير ورقة الكشف كملف PDF لمشاركتها سريعاً على واتساب', 'Export examination sheet as PDF for WhatsApp')}
+                >
+                  <FileDown className="w-4 h-4 text-teal-700" />
+                  <span>
+                    {isExportingPdf
+                      ? tr('جاري التصدير...', 'Exporting PDF...')
+                      : tr('تصدير PDF للمشاركة (واتساب)', 'Export PDF (WhatsApp)')}
+                  </span>
                 </button>
 
                 <button
@@ -1606,7 +1768,12 @@ export function EntExaminationForm({
 
       {/* هدف الطباعة 1: تقرير الكشف الطبي للباطنة والكلى (A4 منظم ومتعدد الصفحات بدون قص) */}
       {printTarget === 'exam' && isPrintExamMounted && (
-        <div className="hidden print:block print:w-full print:m-0 print:p-0">
+        <div
+          className="hidden print:block print:w-full print:m-0 print:p-0 exam-color-scope"
+          style={examColorScopeStyle}
+          data-has-custom-input-color={examTextColor ? 'true' : undefined}
+          data-has-custom-label-color={examLabelColor ? 'true' : undefined}
+        >
           <style dangerouslySetInnerHTML={{ __html: `
             @page {
               size: A4 portrait;

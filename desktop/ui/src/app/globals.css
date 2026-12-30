@@ -217,6 +217,36 @@
   contain-intrinsic-size: auto 120px;
 }
 
+/* ─── تخصيص ألوان كتابة الطبيب والعناوين في ورقة الكشف (الشاشة + الطباعة + PDF) ─── */
+.exam-color-scope[data-has-custom-input-color="true"]
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]),
+    textarea,
+    select,
+    [data-exam-value="true"]
+  ) {
+  color: var(--exam-input-color) !important;
+  caret-color: var(--exam-input-color) !important;
+}
+
+.exam-color-scope[data-has-custom-label-color="true"]
+  :is(
+    h1,
+    h2,
+    h3,
+    h4,
+    th,
+    label:not(:has(input, textarea, select)),
+    label > span,
+    div > span.font-bold,
+    div > span.font-black,
+    td > span.font-bold,
+    td > span.font-black,
+    [data-exam-label="true"]
+  ):not(.text-white):not([class*="text-white"]):not([class*="text-white"] *):not([data-exam-value="true"]):not(button):not(button *) {
+  color: var(--exam-label-color) !important;
+}
+
 @media print {
   @page {
     margin: 0;
