@@ -41,6 +41,64 @@ function pickSupportedWebmMime(): string | null {
 }
 
 /**
+ * Compresses heavy PNG / BMP ultrasound snapshots (e.g. uncompressed DICOM exports)
+ * into crisp high-quality JPEG (~92%) so permanent uploads and backups stay lightweight.
+ * Leaves already-compressed JPEG/WebP/Video blobs untouched.
+ */
+export async function compressImageBlobToJpegIfNeeded(
+  blob: Blob,
+  fileName: string,
+  mimeType: string,
+  ext: string
+): Promise<{ blob: Blob; fileName: string; mimeType: string; ext: string }> {
+  const lowerMime = String(mimeType || blob.type || '').toLowerCase();
+  const isConvertibleImage =
+    lowerMime === 'image/png' ||
+    lowerMime === 'image/bmp' ||
+    /\.(png|bmp)$/i.test(fileName);
+
+  if (!isConvertibleImage || blob.size < 180 * 1024 || typeof document === 'undefined') {
+    return { blob, fileName, mimeType, ext };
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadImageElement(objectUrl);
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      return { blob, fileName, mimeType, ext };
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { blob, fileName, mimeType, ext };
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const jpegBlob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92);
+    });
+    if (jpegBlob && jpegBlob.size > 0 && jpegBlob.size < blob.size) {
+      const nextName = fileName.replace(/\.[^.]+$/, '') + '.jpg';
+      return {
+        blob: jpegBlob,
+        fileName: nextName,
+        mimeType: 'image/jpeg',
+        ext: '.jpg',
+      };
+    }
+    return { blob, fileName, mimeType, ext };
+  } catch {
+    return { blob, fileName, mimeType, ext };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
  * Encodes an array of image frame URLs into a real, standard playable .webm video Blob.
  * Falls back cleanly to the first frame image if MediaRecorder is unavailable.
  */

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 export interface SonarWatchFile {
   name: string;
   relPath?: string;
+  parentFolder?: string;
   kind: 'video' | 'image';
   ext: string;
   mimeType: string;
@@ -48,6 +49,8 @@ const EMPTY_STATE: SonarWatchState = {
 interface UseSonarWatcherOptions {
   onJumpToSonar?: () => void;
   onAutoAttachFile?: (file: SonarWatchFile) => Promise<void> | void;
+  onFileDetected?: (file: SonarWatchFile) => void;
+  suppressDefaultToast?: boolean;
 }
 
 export function useSonarWatcher(options?: UseSonarWatcherOptions) {
@@ -58,8 +61,12 @@ export function useSonarWatcher(options?: UseSonarWatcherOptions) {
   const [latestDetectedFile, setLatestDetectedFile] = useState<SonarWatchFile | null>(null);
   const onJumpRef = useRef(options?.onJumpToSonar);
   const onAutoAttachRef = useRef(options?.onAutoAttachFile);
+  const onFileDetectedRef = useRef(options?.onFileDetected);
+  const suppressDefaultToastRef = useRef(Boolean(options?.suppressDefaultToast));
   onJumpRef.current = options?.onJumpToSonar;
   onAutoAttachRef.current = options?.onAutoAttachFile;
+  onFileDetectedRef.current = options?.onFileDetected;
+  suppressDefaultToastRef.current = Boolean(options?.suppressDefaultToast);
 
   const autoAttachedKeysRef = useRef<Set<string>>(new Set());
 
@@ -94,20 +101,29 @@ export function useSonarWatcher(options?: UseSonarWatcherOptions) {
       setLatestDetectedFile(file);
       setNewFileNames((prev) => (prev.includes(file.name) ? prev : [file.name, ...prev].slice(0, 20)));
       setState((prev) => {
-        const filtered = prev.files.filter((f) => f.name !== file.name);
+        const fileKey = file.relPath || file.name;
+        const filtered = prev.files.filter((f) => (f.relPath || f.name) !== fileKey);
         return {
           ...prev,
           isWatching: true,
           folderExists: true,
-          files: [file, ...filtered].slice(0, 60),
+          files: [file, ...filtered].slice(0, 120),
         };
       });
 
       // إذا كان الإرفاق التلقائي مفعلاً وهذه هي شاشة الكشف النشطة حالياً، نرفق الفيديو فوراً بزيارة المريض
-      const dedupeKey = `${file.name}:${Math.floor(file.mtimeMs)}`;
+      const dedupeKey = `${file.relPath || file.name}:${Math.floor(file.mtimeMs)}`;
       if (file.shouldAutoAttach && onAutoAttachRef.current && !autoAttachedKeysRef.current.has(dedupeKey)) {
         autoAttachedKeysRef.current.add(dedupeKey);
         void onAutoAttachRef.current(file);
+        return;
+      }
+
+      if (onFileDetectedRef.current) {
+        onFileDetectedRef.current(file);
+      }
+
+      if (suppressDefaultToastRef.current) {
         return;
       }
 
@@ -190,6 +206,32 @@ export function useSonarWatcher(options?: UseSonarWatcherOptions) {
     }
   }, []);
 
+  const deleteFilesFromSharing = useCallback(async (fileKeys: string[]) => {
+    const api = typeof window !== 'undefined' ? (window as any).electronAPI : null;
+    if (!api?.sonarDeleteFiles || !fileKeys.length) return null;
+    try {
+      const res = await api.sonarDeleteFiles(fileKeys);
+      if (res?.state) setState(res.state);
+      return res as { deletedCount: number; deletedFolders: number; state: SonarWatchState };
+    } catch {
+      toast.error('تعذر حذف الملفات من مجلد الـ Sharing');
+      return null;
+    }
+  }, []);
+
+  const cleanupOldSharingFiles = useCallback(async (olderThanDays: number) => {
+    const api = typeof window !== 'undefined' ? (window as any).electronAPI : null;
+    if (!api?.sonarCleanupOld) return null;
+    try {
+      const res = await api.sonarCleanupOld(olderThanDays);
+      if (res?.state) setState(res.state);
+      return res as { deletedCount: number; deletedFolders: number; state: SonarWatchState };
+    } catch {
+      toast.error('تعذر تنظيف مجلد الـ Sharing');
+      return null;
+    }
+  }, []);
+
   const markSeen = useCallback((fileName?: string) => {
     if (!fileName) {
       setNewFileNames([]);
@@ -209,6 +251,8 @@ export function useSonarWatcher(options?: UseSonarWatcherOptions) {
     setAutoAttach,
     openFolderInExplorer,
     openFileExternally,
+    deleteFilesFromSharing,
+    cleanupOldSharingFiles,
     markSeen,
   };
 }

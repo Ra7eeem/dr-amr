@@ -513,10 +513,68 @@ export class PatientsService {
       .sort({ createdAt: -1 })
       .limit(5);
 
-    // 4. تجميع المرفقات والملاحظات من الكشوفات والزيارات
-    const attachments = allAppts.flatMap((a) => a.attachments || []);
-
+    // 4. تجميع المرفقات (صور السونار والأشعة ومرفقات الملف والحجوزات) والملاحظات من الكشوفات والزيارات
     const visits = await Visit.find({ patientId }).sort({ createdAt: -1 });
+    const attachmentMap = new Map<string, any>();
+    const pushAttachment = (att: any, source: string) => {
+      if (!att || !att.url) return;
+      const key = String(att.url);
+      if (attachmentMap.has(key)) return;
+      attachmentMap.set(key, {
+        id: String(att.id || att._id || key),
+        fileName: att.fileName || 'ملف طبي',
+        originalFileName: att.originalFileName || undefined,
+        fileSize: Number(att.fileSize || 0),
+        mimeType: att.mimeType || (att.kind === 'video' ? 'video/webm' : 'image/jpeg'),
+        url: String(att.url),
+        category: att.category || source,
+        source,
+        notes: att.notes || att.label || undefined,
+        uploadedAt: att.uploadedAt
+          ? new Date(att.uploadedAt).toISOString()
+          : att.capturedAt
+          ? new Date(att.capturedAt).toISOString()
+          : new Date().toISOString(),
+      });
+    };
+
+    for (const att of ((patient as any).attachments || [])) {
+      pushAttachment(att, 'patient');
+    }
+    for (const v of visits) {
+      const sonarList = (v as any).entExamination?.sonarMedia;
+      if (Array.isArray(sonarList)) {
+        for (const sm of sonarList) {
+          pushAttachment(
+            {
+              ...sm,
+              uploadedAt: sm.capturedAt || v.createdAt,
+            },
+            'sonar',
+          );
+        }
+      }
+      const radResults = (v as any).entExamination?.internalMed?.radiologyResults;
+      if (Array.isArray(radResults)) {
+        for (const rr of radResults) {
+          if (Array.isArray(rr?.attachments)) {
+            for (const ra of rr.attachments) {
+              pushAttachment(ra, 'radiology');
+            }
+          }
+        }
+      }
+    }
+    for (const a of allAppts) {
+      for (const att of (a.attachments || [])) {
+        pushAttachment(att, 'appointment');
+      }
+    }
+
+    const attachments = Array.from(attachmentMap.values()).sort(
+      (a, b) => new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime(),
+    );
+
     const notes: Array<{
       id: string;
       content: string;
@@ -703,5 +761,111 @@ export class PatientsService {
     });
 
     return { success: true, message: 'تم أرشفة ملف المريض بنجاح' };
+  }
+
+  static async addAttachments(
+    patientId: string,
+    rawAttachments: Array<{
+      id?: string;
+      fileName: string;
+      originalFileName?: string;
+      fileSize?: number;
+      mimeType: string;
+      url: string;
+      category?: string;
+      notes?: string;
+    }>,
+    actor: { id: string; role: string },
+    ip = '',
+  ) {
+    const patient = await Patient.findOne({ _id: patientId, deletedAt: null });
+    if (!patient) throw new NotFoundError('Patient not found');
+
+    if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) {
+      throw new BadRequestError('No attachments provided');
+    }
+
+    const existing = Array.isArray((patient as any).attachments) ? (patient as any).attachments : [];
+    const existingUrls = new Set(existing.map((a: any) => String(a.url || '')));
+    const added: any[] = [];
+
+    for (const item of rawAttachments) {
+      if (!item?.url || !item?.fileName) continue;
+      if (existingUrls.has(String(item.url))) continue;
+      const entry = {
+        id: item.id || `pat_att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        fileName: String(item.fileName).trim(),
+        originalFileName: item.originalFileName ? String(item.originalFileName).trim() : undefined,
+        fileSize: Number(item.fileSize || 0),
+        mimeType: String(item.mimeType || 'image/jpeg'),
+        url: String(item.url),
+        category: item.category ? String(item.category) : 'sonar',
+        notes: item.notes ? String(item.notes).trim() : undefined,
+        uploadedAt: new Date(),
+      };
+      existing.unshift(entry);
+      existingUrls.add(entry.url);
+      added.push(entry);
+    }
+
+    (patient as any).attachments = existing;
+    patient.markModified('attachments');
+    await patient.save();
+
+    try {
+      RealtimeService.emitPatientUpdated({
+        patientId: patient.id,
+        fileNumber: patient.fileNumber,
+        fullName: patient.fullName,
+      });
+    } catch {}
+
+    await logAudit({
+      userId: actor.id,
+      action: 'UPDATE',
+      entityType: 'Patient',
+      entityId: patient.id,
+      after: { addedAttachmentsCount: added.length },
+      ip,
+    });
+
+    return { attachments: added };
+  }
+
+  static async removeAttachment(
+    patientId: string,
+    attachmentId: string,
+    actor: { id: string; role: string },
+    ip = '',
+  ) {
+    const patient = await Patient.findOne({ _id: patientId, deletedAt: null });
+    if (!patient) throw new NotFoundError('Patient not found');
+
+    const existing = Array.isArray((patient as any).attachments) ? (patient as any).attachments : [];
+    const next = existing.filter(
+      (a: any) => String(a.id || a._id || '') !== String(attachmentId),
+    );
+    (patient as any).attachments = next;
+    patient.markModified('attachments');
+    await patient.save();
+
+    try {
+      RealtimeService.emitPatientUpdated({
+        patientId: patient.id,
+        fileNumber: patient.fileNumber,
+        fullName: patient.fullName,
+      });
+    } catch {}
+
+    await logAudit({
+      userId: actor.id,
+      action: 'UPDATE',
+      entityType: 'Patient',
+      entityId: patient.id,
+      after: { removedAttachmentId: attachmentId },
+      ip,
+    });
+
+    return { success: true };
   }
 }

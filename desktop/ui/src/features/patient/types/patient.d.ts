@@ -66,9 +66,13 @@ export interface PatientNoteItem {
 export interface PatientAttachmentItem {
   id: string;
   fileName: string;
+  originalFileName?: string;
   fileSize: number;
   mimeType: string;
   url: string;
+  category?: string;
+  source?: string;
+  notes?: string;
   uploadedAt: string;
 }
 

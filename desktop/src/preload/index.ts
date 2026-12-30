@@ -36,6 +36,8 @@ export interface IElectronAPI {
   sonarSetAutoAttach: (enabled: boolean) => Promise<any>;
   sonarOpenFolder: () => Promise<boolean>;
   sonarOpenFileExternal: (fileName: string) => Promise<boolean>;
+  sonarDeleteFiles: (fileKeys: string[]) => Promise<{ deletedCount: number; deletedFolders: number; state: any }>;
+  sonarCleanupOld: (olderThanDays: number) => Promise<{ deletedCount: number; deletedFolders: number; state: any }>;
   onSonarFileDetected: (callback: (file: any) => void) => () => void;
   onSonarFilesUpdated: (callback: (state: any) => void) => () => void;
 }
@@ -96,6 +98,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sonarSetAutoAttach: (enabled: boolean) => ipcRenderer.invoke('sonar:set-auto-attach', enabled),
   sonarOpenFolder: () => ipcRenderer.invoke('sonar:open-folder'),
   sonarOpenFileExternal: (fileName: string) => ipcRenderer.invoke('sonar:open-file-external', fileName),
+  sonarDeleteFiles: (fileKeys: string[]) => ipcRenderer.invoke('sonar:delete-files', fileKeys),
+  sonarCleanupOld: (olderThanDays: number) => ipcRenderer.invoke('sonar:cleanup-old', olderThanDays),
   onSonarFileDetected: (callback: (file: any) => void) => {
     const listener = (_e: Electron.IpcRendererEvent, file: any) => callback(file);
     ipcRenderer.on('sonar:file-detected', listener);

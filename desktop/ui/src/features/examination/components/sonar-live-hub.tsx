@@ -17,14 +17,17 @@ import {
   Play,
   FolderSearch,
   ChevronDown,
+  Images,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { SonarMediaAttachment } from '../types/ent-examination.types';
 import { SonarWatchFile, SonarWatchState } from '../hooks/use-sonar-watcher';
 import { DicomCinePlayer } from './dicom-cine-player';
+import { SonarSharingGalleryModal } from './sonar-sharing-gallery-modal';
 import {
   encodeFrameUrlsToWebmBlob,
+  compressImageBlobToJpegIfNeeded,
   isDicomBrowserFile,
   convertBrowserDicomFile,
 } from '../utils/dicom-browser-utils';
@@ -39,6 +42,7 @@ interface SonarLiveHubProps {
     info: { key: string; title: string; subtitle?: string; attachedId?: string } | null
   ) => void;
   onChangeAttached: (next: SonarMediaAttachment[]) => void;
+  onAfterAttach?: () => void;
   isElectronAvailable: boolean;
   watchState: SonarWatchState;
   isWatcherLoading: boolean;
@@ -49,6 +53,12 @@ interface SonarLiveHubProps {
   onRefreshWatcher: () => Promise<void>;
   onOpenFolder: () => Promise<void>;
   onOpenExternal: (fileName: string) => Promise<void>;
+  onDeleteSharingFiles?: (
+    fileKeys: string[]
+  ) => Promise<{ deletedCount: number; deletedFolders: number; state: SonarWatchState } | null>;
+  onCleanupOldSharing?: (
+    olderThanDays: number
+  ) => Promise<{ deletedCount: number; deletedFolders: number; state: SonarWatchState } | null>;
   onMarkSeen: (fileName?: string) => void;
 }
 
@@ -76,6 +86,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
   videoSummaries,
   onSelectVideo,
   onChangeAttached,
+  onAfterAttach,
   isElectronAvailable,
   watchState,
   isWatcherLoading,
@@ -86,10 +97,13 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
   onRefreshWatcher,
   onOpenFolder,
   onOpenExternal,
+  onDeleteSharingFiles,
+  onCleanupOldSharing,
   onMarkSeen,
 }: SonarLiveHubProps) {
   const [selectedLiveFile, setSelectedLiveFile] = useState<SonarWatchFile | null>(null);
   const [showLiveFeed, setShowLiveFeed] = useState(false);
+  const [showGalleryModal, setShowGalleryModal] = useState(false);
   const [isAttachingName, setIsAttachingName] = useState<string | null>(null);
   const [isUploadingManual, setIsUploadingManual] = useState(false);
   const [previewModal, setPreviewModal] = useState<{
@@ -158,89 +172,157 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
       ? `${cleanPatientName} - ${effectiveVisitDate}${extWithDot}`
       : rawFallback;
 
-  const findAttachedForLiveFile = (fileName: string) =>
-    attachedMedia.find((m) => (m.originalFileName || m.fileName) === fileName);
+  const findAttachedForLiveFile = (fileName: string, relPath?: string) =>
+    attachedMedia.find(
+      (m) =>
+        (m.originalFileName || m.fileName) === fileName ||
+        (relPath ? (m.originalFileName || '') === relPath : false)
+    );
 
-  const isFileAlreadyAttached = (fileName: string) =>
-    Boolean(findAttachedForLiveFile(fileName));
+  const attachedKeySet = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const m of attachedMedia) {
+      if (m.originalFileName) s.add(m.originalFileName);
+      if (m.fileName) s.add(m.fileName);
+    }
+    return s;
+  }, [attachedMedia]);
+
+  const uploadSingleSonarWatchFile = async (file: SonarWatchFile): Promise<SonarMediaAttachment> => {
+    let uploadBlob: Blob;
+    let uploadMime = file.mimeType || 'application/octet-stream';
+    let uploadName = file.name;
+    let uploadExt = file.ext || '';
+    let uploadKind: 'video' | 'image' = file.kind;
+
+    if (file.isDicomCine && file.dicomCineFrames && file.dicomCineFrames.length > 1) {
+      toast.info('جاري تحويل فيديو السونار (DICOM) إلى فيديو قياسي قابل للتشغيل...', {
+        duration: 3000,
+      });
+      const encoded = await encodeFrameUrlsToWebmBlob(
+        file.dicomCineFrames,
+        file.dicomCineFps || 15
+      );
+      uploadBlob = encoded.blob;
+      uploadMime = encoded.mimeType;
+      uploadExt = encoded.ext;
+      uploadKind = encoded.kind;
+      uploadName = file.name.replace(/\.[^.]+$/, '') + encoded.ext;
+    } else {
+      const localResp = await fetch(file.streamUrl);
+      if (!localResp.ok) throw new Error('تعذر قراءة الملف من مجلد السونار');
+      const rawBlob = await localResp.blob();
+      if (uploadKind === 'image') {
+        const compressed = await compressImageBlobToJpegIfNeeded(
+          rawBlob,
+          uploadName,
+          uploadMime,
+          uploadExt
+        );
+        uploadBlob = compressed.blob;
+        uploadName = compressed.fileName;
+        uploadMime = compressed.mimeType;
+        uploadExt = compressed.ext;
+      } else {
+        uploadBlob = rawBlob;
+      }
+    }
+
+    const res = await fetch('/api/attachments/upload-stream', {
+      method: 'POST',
+      headers: {
+        'x-file-name': encodeURIComponent(uploadName),
+        'x-file-category': 'sonar',
+        'x-visit-date': effectiveVisitDate,
+        ...(cleanPatientName ? { 'x-patient-name': encodeURIComponent(cleanPatientName) } : {}),
+        'content-type': uploadMime,
+      },
+      body: uploadBlob,
+    });
+
+    const data = await res.json();
+    if (!res.ok || !data?.status || !data?.payload?.attachment) {
+      throw new Error(data?.message || 'فشل إرفاق ملف السونار');
+    }
+
+    const att = data.payload.attachment;
+    const savedVisitDate = att.visitDate || effectiveVisitDate;
+    const savedName = att.fileName || buildPatientDatedName(uploadExt, uploadName);
+    const existingNote = videoSummaries?.[file.name] || '';
+    return {
+      id: att.id || `sonar_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fileName: savedName,
+      originalFileName: file.name,
+      url: att.url,
+      mimeType: att.mimeType || uploadMime,
+      kind: (att.mimeType || uploadMime).startsWith('video/') ? 'video' : uploadKind,
+      fileSize: att.fileSize || uploadBlob.size,
+      visitDate: savedVisitDate,
+      capturedAt: new Date().toISOString(),
+      label: '',
+      notes: existingNote,
+    };
+  };
 
   const handleAttachLiveFile = async (file: SonarWatchFile) => {
     if (isAttachingName) return;
     setIsAttachingName(file.name);
     try {
-      let uploadBlob: Blob;
-      let uploadMime = file.mimeType || 'application/octet-stream';
-      let uploadName = file.name;
-      let uploadExt = file.ext || '';
-      let uploadKind: 'video' | 'image' = file.kind;
-
-      if (file.isDicomCine && file.dicomCineFrames && file.dicomCineFrames.length > 1) {
-        toast.info('جاري تحويل فيديو السونار (DICOM) إلى فيديو قياسي قابل للتشغيل...', {
-          duration: 3000,
-        });
-        const encoded = await encodeFrameUrlsToWebmBlob(
-          file.dicomCineFrames,
-          file.dicomCineFps || 15
-        );
-        uploadBlob = encoded.blob;
-        uploadMime = encoded.mimeType;
-        uploadExt = encoded.ext;
-        uploadKind = encoded.kind;
-        uploadName = file.name.replace(/\.[^.]+$/, '') + encoded.ext;
-      } else {
-        const localResp = await fetch(file.streamUrl);
-        if (!localResp.ok) throw new Error('تعذر قراءة الملف من مجلد السونار');
-        uploadBlob = await localResp.blob();
-      }
-
-      const res = await fetch('/api/attachments/upload-stream', {
-        method: 'POST',
-        headers: {
-          'x-file-name': encodeURIComponent(uploadName),
-          'x-file-category': 'sonar',
-          'x-visit-date': effectiveVisitDate,
-          ...(cleanPatientName ? { 'x-patient-name': encodeURIComponent(cleanPatientName) } : {}),
-          'content-type': uploadMime,
-        },
-        body: uploadBlob,
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data?.status || !data?.payload?.attachment) {
-        throw new Error(data?.message || 'فشل إرفاق ملف السونار');
-      }
-
-      const att = data.payload.attachment;
-      const savedVisitDate = att.visitDate || effectiveVisitDate;
-      const savedName = att.fileName || buildPatientDatedName(uploadExt, uploadName);
-      const existingNote = videoSummaries?.[file.name] || '';
-      const newItem: SonarMediaAttachment = {
-        id: att.id || `sonar_${Date.now()}`,
-        fileName: savedName,
-        originalFileName: file.name,
-        url: att.url,
-        mimeType: att.mimeType || uploadMime,
-        kind: (att.mimeType || uploadMime).startsWith('video/') ? 'video' : uploadKind,
-        fileSize: att.fileSize || uploadBlob.size,
-        visitDate: savedVisitDate,
-        capturedAt: new Date().toISOString(),
-        label: '',
-        notes: existingNote,
-      };
-
+      const newItem = await uploadSingleSonarWatchFile(file);
       onChangeAttached([newItem, ...attachedMedia]);
       onSelectVideo?.({
         key: file.name,
-        title: savedName,
-        subtitle: savedVisitDate,
+        title: newItem.fileName,
+        subtitle: newItem.visitDate,
         attachedId: newItem.id,
       });
       onMarkSeen(file.name);
-      toast.success(`تم إرفاق وحفظ الملف باسم "${savedName}" ✓`);
+      onAfterAttach?.();
+      toast.success(`تم حفظ الملف دائماً باسم "${newItem.fileName}" ✓`);
     } catch (err: any) {
       toast.error(err?.message || 'حدث خطأ أثناء إرفاق ملف السونار');
     } finally {
       setIsAttachingName(null);
+    }
+  };
+
+  const handleAttachBatchFromGallery = async (
+    files: SonarWatchFile[],
+    deleteAfterAttach: boolean
+  ) => {
+    const added: SonarMediaAttachment[] = [];
+    const uploadedKeys: string[] = [];
+
+    for (const file of files) {
+      try {
+        const item = await uploadSingleSonarWatchFile(file);
+        added.push(item);
+        uploadedKeys.push(file.relPath || file.name);
+        onMarkSeen(file.name);
+      } catch (err: any) {
+        toast.error(err?.message || `فشل حفظ ${file.name}`);
+      }
+    }
+
+    if (added.length > 0) {
+      onChangeAttached([...added, ...attachedMedia]);
+      const firstAdded = added[0];
+      onSelectVideo?.({
+        key: firstAdded.originalFileName || firstAdded.id,
+        title: firstAdded.fileName,
+        subtitle: firstAdded.visitDate,
+        attachedId: firstAdded.id,
+      });
+      onAfterAttach?.();
+      toast.success(
+        added.length === 1
+          ? `تم حفظ الملف دائماً باسم "${firstAdded.fileName}" ✓`
+          : `تم حفظ ${added.length} ملف سونار دائماً باسم المريض ✓`
+      );
+
+      if (deleteAfterAttach && onDeleteSharingFiles && uploadedKeys.length > 0) {
+        await onDeleteSharingFiles(uploadedKeys);
+      }
     }
   };
 
@@ -269,6 +351,19 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
           uploadMime = converted.mimeType;
           fileExt = converted.ext;
           isVideo = converted.kind === 'video';
+        }
+
+        if (!isVideo) {
+          const compressed = await compressImageBlobToJpegIfNeeded(
+            uploadBody,
+            uploadName,
+            uploadMime,
+            fileExt
+          );
+          uploadBody = compressed.blob;
+          uploadName = compressed.fileName;
+          uploadMime = compressed.mimeType;
+          fileExt = compressed.ext;
         }
 
         const res = await fetch('/api/attachments/upload-stream', {
@@ -311,6 +406,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
           subtitle: firstAdded.visitDate,
           attachedId: firstAdded.id,
         });
+        onAfterAttach?.();
         toast.success(`تم حفظ ${added.length} ملف سونار باسم "${firstAdded.fileName}" ✓`);
       }
     } catch (err: any) {
@@ -398,13 +494,23 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
                 <>
                   <button
                     type="button"
+                    onClick={() => setShowGalleryModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition-all cursor-pointer shadow-2xs"
+                    title="استعراض جميع صور وفيديوهات مجلد الـ Sharing بالمعاينة البصرية وإرفاقها باسم المريض"
+                  >
+                    <Images className="w-3.5 h-3.5" />
+                    <span>معرض الـ Sharing ({watchState.files.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => {
                       setShowLiveFeed((v) => !v);
                       if (!showLiveFeed) void onRefreshWatcher();
                     }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-cyan-50 text-cyan-900 border border-cyan-200 text-xs font-bold transition-all cursor-pointer"
                   >
-                    <span>فيديوهات المجلد ({watchState.files.length})</span>
+                    <span>عرض سريع</span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 transition-transform ${showLiveFeed ? 'rotate-180' : ''}`}
                     />
@@ -585,7 +691,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
               {selectedLiveFile && (() => {
-                const attachedMatch = findAttachedForLiveFile(selectedLiveFile.name);
+                const attachedMatch = findAttachedForLiveFile(selectedLiveFile.name, selectedLiveFile.relPath);
                 const previewTitle =
                   attachedMatch?.fileName ||
                   buildPatientDatedName(selectedLiveFile.ext || '', selectedLiveFile.name);
@@ -658,7 +764,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
 
               <div className="lg:col-span-5 max-h-64 overflow-y-auto space-y-1.5 pe-1">
                 {watchState.files.map((file) => {
-                  const attachedMatch = findAttachedForLiveFile(file.name);
+                  const attachedMatch = findAttachedForLiveFile(file.name, file.relPath);
                   const isAttached = Boolean(attachedMatch);
                   const isNew = newFileNames.includes(file.name);
                   const hasSummary = Boolean(
@@ -669,7 +775,7 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
                     buildPatientDatedName(file.ext || '', file.name);
                   return (
                     <div
-                      key={file.name}
+                      key={file.relPath || file.name}
                       onClick={() => {
                         setSelectedLiveFile(file);
                         onSelectVideo?.({
@@ -680,18 +786,26 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
                         });
                         if (isNew) onMarkSeen(file.name);
                       }}
-                      className={`flex items-center justify-between gap-2 p-2 rounded-xl border text-xs cursor-pointer ${
+                      className={`flex items-center justify-between gap-2 p-1.5 rounded-xl border text-xs cursor-pointer ${
                         selectedLiveFile?.name === file.name || selectedVideoKey === file.name
                           ? 'bg-cyan-50 border-cyan-400'
                           : 'bg-slate-50/70 border-slate-200 hover:border-cyan-300'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        {file.kind === 'video' ? (
-                          <Play className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
-                        ) : (
-                          <ImageIcon className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        )}
+                        <div className="w-10 h-10 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center border border-slate-200">
+                          {file.kind === 'video' && !file.isDicomCine ? (
+                            <Play className="w-4 h-4 text-cyan-400" />
+                          ) : (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={file.streamUrl}
+                              alt={file.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1">
                             <span className="font-black truncate max-w-[140px]" title={file.name}>
@@ -779,6 +893,24 @@ export const SonarLiveHub = React.memo(function SonarLiveHub({
             </div>
           </div>
         </div>
+      )}
+      {/* 5. معرض الـ Sharing البصري مع التنظيف الآمن */}
+      {isElectronAvailable && (
+        <SonarSharingGalleryModal
+          open={showGalleryModal}
+          onClose={() => setShowGalleryModal(false)}
+          patientName={cleanPatientName}
+          visitDate={effectiveVisitDate}
+          alreadyAttachedKeys={attachedKeySet}
+          watchState={watchState}
+          isLoading={isWatcherLoading}
+          onRefresh={onRefreshWatcher}
+          onSelectFolder={onSelectFolder}
+          onOpenFolder={onOpenFolder}
+          onAttachFiles={handleAttachBatchFromGallery}
+          onDeleteFiles={onDeleteSharingFiles}
+          onCleanupOld={onCleanupOldSharing}
+        />
       )}
     </div>
   );

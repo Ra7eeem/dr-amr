@@ -81,6 +81,33 @@ export class PatientsController {
     );
     sendSuccess(res, result, { message: 'تم أرشفة ملف المريض بنجاح' });
   });
+
+  addAttachments = asyncHandler(async (req: Request, res: Response) => {
+    const ip = req.ip || req.socket.remoteAddress || '';
+    const items = Array.isArray(req.body?.attachments)
+      ? req.body.attachments
+      : req.body?.attachment
+      ? [req.body.attachment]
+      : [];
+    const result = await PatientsService.addAttachments(
+      req.params.id,
+      items,
+      { id: req.user!.id, role: req.user!.role },
+      ip,
+    );
+    sendSuccess(res, result, { code: 201, message: 'تم حفظ المرفقات في ملف المريض بنجاح' });
+  });
+
+  removeAttachment = asyncHandler(async (req: Request, res: Response) => {
+    const ip = req.ip || req.socket.remoteAddress || '';
+    const result = await PatientsService.removeAttachment(
+      req.params.id,
+      req.params.attachmentId,
+      { id: req.user!.id, role: req.user!.role },
+      ip,
+    );
+    sendSuccess(res, result, { message: 'تم حذف المرفق بنجاح' });
+  });
 }
 
 export const patientsController = new PatientsController();

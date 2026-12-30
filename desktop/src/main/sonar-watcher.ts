@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { Readable } from 'stream';
 import { app, BrowserWindow, protocol } from 'electron';
 import { DicomConverter, isDicomFileQuick } from './dicom-converter';
@@ -7,6 +8,7 @@ import { DicomConverter, isDicomFileQuick } from './dicom-converter';
 export interface SonarWatchFile {
   name: string;
   relPath?: string;
+  parentFolder?: string;
   kind: 'video' | 'image';
   ext: string;
   mimeType: string;
@@ -61,7 +63,29 @@ const ALL_SUPPORTED_EXTS = [
   ...DICOM_EXTS,
 ];
 
-const MAX_SCAN_DEPTH = 4;
+const MAX_SCAN_DEPTH = 16;
+const MAX_CANDIDATES = 4000;
+const MAX_DIRS_VISITED = 2500;
+const MAX_GALLERY_FILES = 120;
+
+const SKIP_NON_MEDIA_EXTS = new Set([
+  '.txt', '.xml', '.json', '.html', '.htm', '.css', '.js', '.ts', '.map',
+  '.log', '.ini', '.cfg', '.conf', '.inf', '.bat', '.cmd', '.ps1', '.sh',
+  '.exe', '.dll', '.sys', '.msi', '.com', '.scr',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.csv', '.rtf',
+  '.zip', '.rar', '.7z', '.tar', '.gz',
+  '.db', '.sqlite', '.sqlite3', '.wal', '.shm', '.mdb',
+  '.tmp', '.part', '.crdownload', '.bak', '.lnk',
+]);
+
+const LEFTOVER_INDEX_NAMES = new Set([
+  'dicomdir',
+  'thumbs.db',
+  'desktop.ini',
+  'autorun.inf',
+]);
+
+const GENERIC_BASE_RE = /^(dicom|img|image|scan|us|sonar|clip|frame|study|series|file|i?\d+)$/i;
 
 interface FileSnapshot {
   size: number;
@@ -373,16 +397,22 @@ export class SonarWatcher {
   }
 
   /**
-   * Recursively collects candidate media/DICOM files up to MAX_SCAN_DEPTH,
-   * then keeps the newest 60 files (so large Orthanc folders stay super fast).
+   * Deep smart recursive scan (up to 16 levels) prioritized by newest modified folders first,
+   * so arbitrarily nested ultrasound/DICOM export trees are always discovered immediately
+   * even when the shared folder contains thousands of older patient folders.
    */
   private static collectCandidatesRecursive(
     rootDir: string,
     currentDir: string,
     depth: number,
-    out: Array<{ fullPath: string; relPath: string; baseName: string; ext: string; size: number; mtimeMs: number }>
+    out: Array<{ fullPath: string; relPath: string; baseName: string; ext: string; size: number; mtimeMs: number }>,
+    visitedCounter: { dirs: number }
   ) {
-    if (depth > MAX_SCAN_DEPTH || out.length >= 600) return;
+    if (depth > MAX_SCAN_DEPTH || out.length >= MAX_CANDIDATES || visitedCounter.dirs >= MAX_DIRS_VISITED) {
+      return;
+    }
+    visitedCounter.dirs += 1;
+
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(currentDir, { withFileTypes: true });
@@ -390,15 +420,20 @@ export class SonarWatcher {
       return;
     }
 
+    const subDirs: Array<{ fullPath: string; mtimeMs: number }> = [];
+
     for (const entry of entries) {
       const name = entry.name;
+      const lowerName = name.toLowerCase();
       if (
         name.startsWith('.') ||
-        name.endsWith('.tmp') ||
-        name.endsWith('.part') ||
-        name === 'Thumbs.db' ||
-        name === 'desktop.ini' ||
-        name.startsWith('index') // Skip Orthanc SQLite index files
+        lowerName.endsWith('.tmp') ||
+        lowerName.endsWith('.part') ||
+        lowerName === 'thumbs.db' ||
+        lowerName === 'desktop.ini' ||
+        lowerName === 'autorun.inf' ||
+        lowerName === 'dicomdir' ||
+        lowerName.startsWith('index') // Skip Orthanc SQLite index files
       ) {
         continue;
       }
@@ -407,7 +442,11 @@ export class SonarWatcher {
 
       if (entry.isDirectory()) {
         if (depth < MAX_SCAN_DEPTH) {
-          this.collectCandidatesRecursive(rootDir, fullPath, depth + 1, out);
+          let dirMtime = 0;
+          try {
+            dirMtime = fs.statSync(fullPath).mtimeMs;
+          } catch {}
+          subDirs.push({ fullPath, mtimeMs: dirMtime });
         }
         continue;
       }
@@ -417,17 +456,19 @@ export class SonarWatcher {
       const ext = path.extname(name).toLowerCase();
       const isStandardMedia = Boolean(VIDEO_EXT_MIME[ext] || IMAGE_EXT_MIME[ext]);
       const isExplicitDicom = DICOM_EXTS.includes(ext);
-      const isExtensionlessCandidate = !ext && name.length >= 8;
+      // Accept ANY extensionless file (even short names like "DICOM" or "0001")
+      // AND numeric/OID dotted names (e.g. "1.2.840.113619.2.55.3.12345"), skipping known non-media extensions.
+      const isPotentialDicom = !isStandardMedia && !isExplicitDicom && (!ext || !SKIP_NON_MEDIA_EXTS.has(ext));
 
-      if (!isStandardMedia && !isExplicitDicom && !isExtensionlessCandidate) {
+      if (!isStandardMedia && !isExplicitDicom && !isPotentialDicom) {
         continue;
       }
 
       try {
         const stat = fs.statSync(fullPath);
         if (!stat.isFile() || stat.size <= 0) continue;
-        // Skip tiny extensionless non-DICOM metadata files (< 512 bytes)
-        if (isExtensionlessCandidate && stat.size < 512) continue;
+        // Skip tiny non-media text/metadata stubs (< 256 bytes)
+        if (isPotentialDicom && stat.size < 256) continue;
 
         const relPath = path.relative(rootDir, fullPath).split(path.sep).join('/');
         out.push({
@@ -442,6 +483,53 @@ export class SonarWatcher {
         // File might be locked momentarily during ultrasound capture
       }
     }
+
+    // Visit newest modified folders first so fresh exports are never starved by old patient archives
+    if (subDirs.length > 1) {
+      subDirs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    }
+    for (const sub of subDirs) {
+      if (out.length >= MAX_CANDIDATES || visitedCounter.dirs >= MAX_DIRS_VISITED) break;
+      this.collectCandidatesRecursive(rootDir, sub.fullPath, depth + 1, out, visitedCounter);
+    }
+  }
+
+  private static extractParentFolderHint(relPath: string): string | undefined {
+    const parts = relPath.split('/').filter(Boolean);
+    if (parts.length <= 1) return undefined;
+    // Walk upward from immediate parent to find a meaningful folder label (skipping generic "DICOM" folders)
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const seg = parts[i].trim();
+      if (seg && seg.toLowerCase() !== 'dicom') {
+        return seg.slice(0, 32);
+      }
+    }
+    return parts[parts.length - 2]?.slice(0, 32);
+  }
+
+  private static buildUniqueDisplayName(
+    cleanBase: string,
+    ext: string,
+    relPath: string,
+    usedNames: Set<string>,
+    parentFolder?: string
+  ): string {
+    const shortHash = crypto.createHash('sha1').update(relPath).digest('hex').slice(0, 5);
+    const isGeneric = GENERIC_BASE_RE.test(cleanBase);
+    let candidate = `${cleanBase}${ext}`;
+
+    if (isGeneric || usedNames.has(candidate.toLowerCase())) {
+      const safeParent = (parentFolder || '')
+        .replace(/[^\w\u0600-\u06FF-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 20);
+      candidate = safeParent
+        ? `${safeParent}_${cleanBase}_${shortHash}${ext}`
+        : `${cleanBase}_${shortHash}${ext}`;
+    }
+
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
   }
 
   private static buildFileList(): SonarWatchFile[] {
@@ -456,21 +544,38 @@ export class SonarWatcher {
       mtimeMs: number;
     }> = [];
 
-    this.collectCandidatesRecursive(this.watchFolder, this.watchFolder, 0, candidates);
+    this.collectCandidatesRecursive(
+      this.watchFolder,
+      this.watchFolder,
+      0,
+      candidates,
+      { dirs: 0 }
+    );
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-    const topCandidates = candidates.slice(0, 60);
+    const topCandidates = candidates.slice(0, MAX_GALLERY_FILES * 2);
     const cacheRoot = this.getDicomCacheDir();
     const items: SonarWatchFile[] = [];
+    const usedNames = new Set<string>();
 
     for (const c of topCandidates) {
+      if (items.length >= MAX_GALLERY_FILES) break;
+
       const videoMeta = VIDEO_EXT_MIME[c.ext];
       const imageMime = IMAGE_EXT_MIME[c.ext];
+      const parentFolder = this.extractParentFolderHint(c.relPath);
 
       if (videoMeta || imageMime) {
-        const displayKey = c.relPath;
-        this.relPathMap.set(displayKey, c.relPath);
-        this.relPathMap.set(c.baseName, c.relPath);
+        const cleanBase = c.ext ? c.baseName.slice(0, -c.ext.length) : c.baseName;
+        const uniqueName = this.buildUniqueDisplayName(
+          cleanBase || 'sonar',
+          c.ext,
+          c.relPath,
+          usedNames,
+          parentFolder
+        );
+        this.relPathMap.set(c.relPath, c.relPath);
+        this.relPathMap.set(uniqueName, c.relPath);
 
         const encodedPath = c.relPath
           .split('/')
@@ -478,8 +583,9 @@ export class SonarWatcher {
           .join('/');
 
         items.push({
-          name: c.baseName,
+          name: uniqueName,
           relPath: c.relPath,
+          parentFolder,
           kind: videoMeta ? 'video' : 'image',
           ext: c.ext,
           mimeType: videoMeta ? videoMeta.mime : imageMime,
@@ -491,7 +597,7 @@ export class SonarWatcher {
         continue;
       }
 
-      // Check DICOM (.dcm, .dsm, .dicom, .ima, or extensionless Orthanc DICOM)
+      // Check DICOM (.dcm, .dsm, .dicom, .ima, extensionless "DICOM"/"0001", or OID dotted names)
       if (!isDicomFileQuick(c.fullPath)) {
         continue;
       }
@@ -501,7 +607,6 @@ export class SonarWatcher {
         continue;
       }
 
-      this.relPathMap.set(c.baseName, c.relPath);
       this.relPathMap.set(c.relPath, c.relPath);
 
       const vParam = Math.floor(c.mtimeMs);
@@ -512,13 +617,23 @@ export class SonarWatcher {
           )
         : undefined;
 
-      const cleanBase = c.ext ? c.baseName.slice(0, -c.ext.length) : c.baseName;
-      const friendlyName = `${cleanBase}${converted.ext}`;
+      const cleanBase =
+        c.ext && DICOM_EXTS.includes(c.ext)
+          ? c.baseName.slice(0, -c.ext.length)
+          : c.baseName;
+      const friendlyName = this.buildUniqueDisplayName(
+        cleanBase || 'DICOM',
+        converted.ext,
+        c.relPath,
+        usedNames,
+        parentFolder
+      );
       this.relPathMap.set(friendlyName, c.relPath);
 
       items.push({
         name: friendlyName,
         relPath: c.relPath,
+        parentFolder,
         kind: converted.kind,
         ext: converted.ext,
         mimeType: converted.mimeType,
@@ -540,6 +655,130 @@ export class SonarWatcher {
     }
 
     return items;
+  }
+
+  /**
+   * Prunes empty (or leftover index-only like DICOMDIR/Thumbs.db) subdirectories
+   * strictly inside watchFolder without ever touching watchFolder itself.
+   */
+  private static pruneEmptyParentDirs(startDir: string, rootDir: string): number {
+    let removedDirs = 0;
+    const resolvedRoot = path.resolve(rootDir);
+    let current = path.resolve(startDir);
+
+    while (current.startsWith(resolvedRoot + path.sep) && current !== resolvedRoot) {
+      try {
+        const entries = fs.readdirSync(current, { withFileTypes: true });
+        const hasRealContent = entries.some(
+          (e) => e.isDirectory() || !LEFTOVER_INDEX_NAMES.has(e.name.toLowerCase())
+        );
+        if (hasRealContent) break;
+
+        for (const e of entries) {
+          try {
+            fs.unlinkSync(path.join(current, e.name));
+          } catch {}
+        }
+        fs.rmdirSync(current);
+        removedDirs += 1;
+        current = path.dirname(current);
+      } catch {
+        break;
+      }
+    }
+    return removedDirs;
+  }
+
+  /**
+   * Safely deletes specific already-attached files from the Sharing folder
+   * and cleans up any empty nested parent directories they left behind.
+   */
+  static deleteFiles(fileKeys: string[]): {
+    deletedCount: number;
+    deletedFolders: number;
+    state: SonarWatchState;
+  } {
+    if (!this.watchFolder || !fs.existsSync(this.watchFolder)) {
+      return { deletedCount: 0, deletedFolders: 0, state: this.getState() };
+    }
+
+    const resolvedRoot = path.resolve(this.watchFolder);
+    let deletedCount = 0;
+    let deletedFolders = 0;
+    const uniquePaths = new Set<string>();
+
+    for (const key of fileKeys || []) {
+      const fullPath = this.resolveSafeFilePath(key);
+      if (fullPath && fullPath.startsWith(resolvedRoot + path.sep)) {
+        uniquePaths.add(fullPath);
+      }
+    }
+
+    for (const fullPath of uniquePaths) {
+      try {
+        if (fs.existsSync(fullPath)) {
+          fs.unlinkSync(fullPath);
+          deletedCount += 1;
+          deletedFolders += this.pruneEmptyParentDirs(path.dirname(fullPath), resolvedRoot);
+        }
+      } catch {
+        // Ignore locked files
+      }
+    }
+
+    const nextState = this.refreshAndList();
+    this.broadcast('sonar:files-updated', nextState);
+    return { deletedCount, deletedFolders, state: nextState };
+  }
+
+  /**
+   * Safely cleans files older than `olderThanDays` inside the Sharing folder
+   * (pass 0 to clear all files after explicit user confirmation), then prunes empty folders.
+   */
+  static cleanupOldFiles(olderThanDays: number): {
+    deletedCount: number;
+    deletedFolders: number;
+    state: SonarWatchState;
+  } {
+    if (!this.watchFolder || !fs.existsSync(this.watchFolder)) {
+      return { deletedCount: 0, deletedFolders: 0, state: this.getState() };
+    }
+
+    const resolvedRoot = path.resolve(this.watchFolder);
+    const cutoffMs = olderThanDays > 0 ? Date.now() - olderThanDays * 24 * 60 * 60 * 1000 : Infinity;
+    let deletedCount = 0;
+    let deletedFolders = 0;
+
+    const walkAndClean = (dir: string, depth: number) => {
+      if (depth > MAX_SCAN_DEPTH) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walkAndClean(fullPath, depth + 1);
+          deletedFolders += this.pruneEmptyParentDirs(fullPath, resolvedRoot);
+        } else if (entry.isFile()) {
+          try {
+            const st = fs.statSync(fullPath);
+            if (st.mtimeMs <= cutoffMs) {
+              fs.unlinkSync(fullPath);
+              deletedCount += 1;
+            }
+          } catch {}
+        }
+      }
+    };
+
+    walkAndClean(resolvedRoot, 0);
+    const nextState = this.refreshAndList();
+    this.broadcast('sonar:files-updated', nextState);
+    return { deletedCount, deletedFolders, state: nextState };
   }
 
   private static scanFiles(isInitial: boolean): SonarWatchFile[] {

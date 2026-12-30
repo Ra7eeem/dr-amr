@@ -42,7 +42,10 @@ import {
 } from '../utils/nephrology-calculators';
 import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { useSonarWatcher } from '../hooks/use-sonar-watcher';
-import { encodeFrameUrlsToWebmBlob } from '../utils/dicom-browser-utils';
+import {
+  encodeFrameUrlsToWebmBlob,
+  compressImageBlobToJpegIfNeeded,
+} from '../utils/dicom-browser-utils';
 import { EntPaperSheet } from './ent-paper-sheet';
 import { ExamJumpSidebar } from './exam-jump-sidebar';
 import { PrescriptionView, PrintablePrescriptionSlip } from './prescription-view';
@@ -274,7 +277,21 @@ export function EntExaminationForm({
         } else {
           const localResp = await fetch(file.streamUrl);
           if (!localResp.ok) return;
-          uploadBlob = await localResp.blob();
+          const rawBlob = await localResp.blob();
+          if (uploadKind === 'image') {
+            const compressed = await compressImageBlobToJpegIfNeeded(
+              rawBlob,
+              uploadName,
+              uploadMime,
+              uploadExt
+            );
+            uploadBlob = compressed.blob;
+            uploadName = compressed.fileName;
+            uploadMime = compressed.mimeType;
+            uploadExt = compressed.ext;
+          } else {
+            uploadBlob = rawBlob;
+          }
         }
 
         const res = await fetch('/api/attachments/upload-stream', {
@@ -331,6 +348,10 @@ export function EntExaminationForm({
             ],
           };
         });
+
+        setTimeout(() => {
+          void handleSaveRef.current(false);
+        }, 450);
 
         toast.success(
           `📡 تم جلب وإرفاق "${newItem.fileName}" تلقائياً بملف المريض ✓`,

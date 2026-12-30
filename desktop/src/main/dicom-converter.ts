@@ -23,6 +23,28 @@ export interface DicomConvertedResult {
 }
 
 const DICOM_EXTS = new Set(['.dcm', '.dsm', '.dicom', '.ima']);
+const SKIP_NON_DICOM_NAMES = new Set([
+  'dicomdir',
+  'thumbs.db',
+  'desktop.ini',
+  'autorun.inf',
+]);
+const SKIP_NON_DICOM_EXTS = new Set([
+  '.txt', '.xml', '.json', '.html', '.htm', '.css', '.js', '.ts', '.map',
+  '.log', '.ini', '.cfg', '.conf', '.inf', '.bat', '.cmd', '.ps1', '.sh',
+  '.exe', '.dll', '.sys', '.msi', '.com', '.scr',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.csv', '.rtf',
+  '.zip', '.rar', '.7z', '.tar', '.gz',
+  '.db', '.sqlite', '.sqlite3', '.wal', '.shm', '.mdb',
+  '.tmp', '.part', '.crdownload', '.bak', '.lnk',
+  '.jpg', '.jpeg', '.png', '.bmp', '.webp', '.gif', '.svg', '.ico',
+  '.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.wmv', '.mp3', '.wav',
+]);
+const KNOWN_EXPLICIT_VRS = new Set([
+  'AE', 'AS', 'AT', 'CS', 'DA', 'DS', 'DT', 'FL', 'FD', 'IS', 'LO', 'LT',
+  'OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'PN', 'SH', 'SL', 'SQ', 'SS', 'ST',
+  'SV', 'TM', 'UC', 'UI', 'UL', 'UN', 'UR', 'US', 'UT', 'UV',
+]);
 const LONG_VRS = new Set([
   'OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT', 'UV',
 ]);
@@ -92,19 +114,50 @@ function isZlibHeader(b0: number, b1: number): boolean {
   return b0 === 0x78 && (b1 === 0x01 || b1 === 0x5e || b1 === 0x9c || b1 === 0xda);
 }
 
+function looksLikePreamblelessDicom(header: Buffer, bytesRead: number): boolean {
+  if (bytesRead < 16) return false;
+  const group = header.readUInt16LE(0);
+  const elem = header.readUInt16LE(2);
+  // Standard preamble-less DICOM almost always begins with Group 0008 (or 0002) metadata tags
+  if (group !== 0x0008 && group !== 0x0002) return false;
+  if (elem > 0x2000) return false;
+
+  const vr = header.toString('ascii', 4, 6);
+  if (KNOWN_EXPLICIT_VRS.has(vr)) {
+    if (LONG_VRS.has(vr)) {
+      const vLen = header.readUInt32LE(8);
+      return vLen <= 65536;
+    }
+    const vLen = header.readUInt16LE(6);
+    return vLen <= 4096;
+  }
+
+  // Implicit VR Little Endian: 4-byte length at offset 4
+  const implLen = header.readUInt32LE(4);
+  return implLen > 0 && implLen <= 512;
+}
+
 /**
  * Fast detection of DICOM files:
  * 1. Explicit DICOM extensions (.dcm, .dsm, .dicom, .ima)
- * 2. Extensionless files (e.g. Orthanc storage UUIDs in 5d/17/<uuid>) checked via
- *    Part-10 "DICM" magic bytes at offset 128 OR zlib-compressed Orthanc DICOM.
+ * 2. ANY extensionless file of ANY name/length (e.g. "DICOM", "0001", "IMG01", Orthanc UUIDs)
+ *    OR numeric/OID dotted filenames (e.g. "1.2.840.113619.2.55.3.12345") verified via:
+ *    - Part-10 "DICM" magic bytes at offset 128
+ *    - Zlib-compressed Orthanc DICOM ("DICM" after inflate)
+ *    - Legacy preamble-less DICOM starting directly with Group 0008
  */
 export function isDicomFileQuick(filePath: string): boolean {
+  const baseLower = path.basename(filePath).toLowerCase();
+  if (SKIP_NON_DICOM_NAMES.has(baseLower) || baseLower.startsWith('index')) {
+    return false;
+  }
+
   const ext = path.extname(filePath).toLowerCase();
   if (DICOM_EXTS.has(ext)) {
     return true;
   }
-  // Skip known non-DICOM extensions immediately
-  if (ext && ext.length > 0 && ext.length <= 6) {
+  // Skip known non-DICOM extensions immediately, but allow extensionless AND numeric/OID dotted names
+  if (ext && SKIP_NON_DICOM_EXTS.has(ext)) {
     return false;
   }
 
@@ -140,6 +193,13 @@ export function isDicomFileQuick(filePath: string): boolean {
             }
           } catch {}
         }
+      }
+    }
+    // Legacy preamble-less DICOM fallback (must be at least 512 bytes)
+    if (bytesRead >= 16) {
+      const stat = fs.fstatSync(fd);
+      if (stat.size >= 512 && looksLikePreamblelessDicom(header, bytesRead)) {
+        return true;
       }
     }
     return false;
@@ -629,12 +689,17 @@ function parsePaletteLut(buf: Buffer, start: number, len: number, bigEndian: boo
 
 // ─── Main Converter ───────────────────────────────────────────────────────────
 export class DicomConverter {
-  private static maxCacheEntries = 120;
+  private static maxCacheEntries = 250;
 
   static convertToCache(fullPath: string, cacheRootDir: string): DicomConvertedResult | null {
     try {
+      const baseLower = path.basename(fullPath).toLowerCase();
+      if (SKIP_NON_DICOM_NAMES.has(baseLower)) {
+        return null;
+      }
+
       const stat = fs.statSync(fullPath);
-      if (!stat.isFile() || stat.size < 32 || stat.size > 250 * 1024 * 1024) {
+      if (!stat.isFile() || stat.size < 128 || stat.size > 250 * 1024 * 1024) {
         return null;
       }
 
@@ -675,6 +740,12 @@ export class DicomConverter {
 
       // 1. Parse Group 0002 Meta Header (always Explicit VR Little Endian)
       let transferSyntax = '1.2.840.10008.1.2.1';
+      if (!hasPreamble && buf.length >= 8) {
+        const firstVr = buf.toString('ascii', 4, 6);
+        if (!KNOWN_EXPLICIT_VRS.has(firstVr)) {
+          transferSyntax = '1.2.840.10008.1.2'; // Implicit VR Little Endian
+        }
+      }
       let metaEnd = pos;
       if (hasPreamble) {
         while (pos + 8 <= buf.length) {

@@ -1056,6 +1056,15 @@ ipcMain.handle('sonar:set-auto-attach', async (_event, enabled: boolean) => {
   return SonarWatcher.getState();
 });
 
+ipcMain.handle('sonar:delete-files', async (_event, fileKeys: string[]) => {
+  return SonarWatcher.deleteFiles(Array.isArray(fileKeys) ? fileKeys : []);
+});
+
+ipcMain.handle('sonar:cleanup-old', async (_event, olderThanDays: number) => {
+  const days = Number.isFinite(Number(olderThanDays)) ? Math.max(0, Number(olderThanDays)) : 7;
+  return SonarWatcher.cleanupOldFiles(days);
+});
+
 // ─── Auto-Update (GitHub Releases Silent Auto-Updater) ─────────────────────────
 
 let isManualUpdateCheck = false;

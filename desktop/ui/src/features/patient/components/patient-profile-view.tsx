@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
@@ -19,12 +19,26 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAppLocale } from '@/shared/hooks/use-app-locale';
 import { setActiveHeaderPatient } from '@/shared/utils/active-patient-header';
+import { getClinicTodayDate } from '@/shared/utils/clinic-date';
 import { PrintablePrescriptionSlip } from '@/features/examination/components/prescription-view';
 import { usePrescriptionLayout } from '@/features/examination/hooks/use-prescription-layout';
 import { PrescriptionLayoutPanel } from '@/features/examination/components/prescription-layout-panel';
-import { PatientDetails, Patient } from '../types/patient';
+import { useSonarWatcher, SonarWatchFile } from '@/features/examination/hooks/use-sonar-watcher';
+import { SonarSharingGalleryModal } from '@/features/examination/components/sonar-sharing-gallery-modal';
+import {
+  encodeFrameUrlsToWebmBlob,
+  compressImageBlobToJpegIfNeeded,
+  isDicomBrowserFile,
+  convertBrowserDicomFile,
+} from '@/features/examination/utils/dicom-browser-utils';
+import {
+  addPatientAttachmentsAction,
+  deletePatientAttachmentAction,
+} from '../apis/patient.action';
+import { PatientDetails, Patient, PatientAttachmentItem } from '../types/patient';
 import { PatientHeroBanner } from './patient-hero-banner';
 import { PatientMetricCards } from './patient-metric-cards';
 import { PatientPersonalInfoCard } from './patient-personal-info-card';
@@ -50,6 +64,300 @@ export function PatientProfileView({ details }: PatientProfileViewProps) {
   const [activeTab, setActiveTab] = useState<TabType>('visits');
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isSonarGalleryOpen, setIsSonarGalleryOpen] = useState(false);
+  const [isUploadingManual, setIsUploadingManual] = useState(false);
+  const [liveAttachments, setLiveAttachments] = useState<PatientAttachmentItem[]>(
+    details.attachments || []
+  );
+
+  useEffect(() => {
+    setLiveAttachments(details.attachments || []);
+  }, [details.attachments]);
+
+  const patientFullName = String(details?.patient?.fullName || '').trim();
+  const patientId = details?.patient?.id || '';
+
+  const attachedSonarKeySet = useMemo(() => {
+    const s = new Set<string>();
+    for (const att of liveAttachments) {
+      if (att.originalFileName) s.add(att.originalFileName);
+      if (att.fileName) s.add(att.fileName);
+    }
+    return s;
+  }, [liveAttachments]);
+
+  const attachSonarFilesToPatientRef = useRef<
+    ((files: SonarWatchFile[], deleteAfterAttach: boolean) => Promise<void>) | null
+  >(null);
+
+  const sonarWatcher = useSonarWatcher({
+    suppressDefaultToast: true,
+    onFileDetected: (file) => {
+      const mediaLabel = file.kind === 'video' ? 'فيديو سونار جديد' : 'صورة سونار جديدة';
+      toast.success(
+        `📡 وصل ${mediaLabel} — هل تريد حفظه باسم "${patientFullName || 'المريض'}"؟`,
+        {
+          duration: 10000,
+          action: {
+            label: 'حفظ في ملف المريض ✓',
+            onClick: () => {
+              void attachSonarFilesToPatientRef.current?.([file], false);
+            },
+          },
+        }
+      );
+    },
+  });
+
+  const handleAttachSonarFilesToPatient = useCallback(
+    async (files: SonarWatchFile[], deleteAfterAttach: boolean) => {
+      if (!patientId || files.length === 0) return;
+      const todayDate = getClinicTodayDate();
+      const uploadedToSave: Array<{
+        id?: string;
+        fileName: string;
+        originalFileName?: string;
+        fileSize: number;
+        mimeType: string;
+        url: string;
+        category: string;
+      }> = [];
+      const uploadedSharingKeys: string[] = [];
+
+      for (const file of files) {
+        try {
+          let uploadBlob: Blob;
+          let uploadMime = file.mimeType || 'application/octet-stream';
+          let uploadName = file.name;
+          let uploadExt = file.ext || '';
+
+          if (file.isDicomCine && file.dicomCineFrames && file.dicomCineFrames.length > 1) {
+            toast.info('جاري تحويل فيديو السونار (DICOM) إلى فيديو قياسي...', { duration: 2500 });
+            const encoded = await encodeFrameUrlsToWebmBlob(
+              file.dicomCineFrames,
+              file.dicomCineFps || 15
+            );
+            uploadBlob = encoded.blob;
+            uploadMime = encoded.mimeType;
+            uploadExt = encoded.ext;
+            uploadName = file.name.replace(/\.[^.]+$/, '') + encoded.ext;
+          } else {
+            const localResp = await fetch(file.streamUrl);
+            if (!localResp.ok) throw new Error('تعذر قراءة الملف من مجلد السونار');
+            const rawBlob = await localResp.blob();
+            if (file.kind === 'image') {
+              const compressed = await compressImageBlobToJpegIfNeeded(
+                rawBlob,
+                uploadName,
+                uploadMime,
+                uploadExt
+              );
+              uploadBlob = compressed.blob;
+              uploadName = compressed.fileName;
+              uploadMime = compressed.mimeType;
+              uploadExt = compressed.ext;
+            } else {
+              uploadBlob = rawBlob;
+            }
+          }
+
+          const res = await fetch('/api/attachments/upload-stream', {
+            method: 'POST',
+            headers: {
+              'x-file-name': encodeURIComponent(uploadName),
+              'x-file-category': 'sonar',
+              'x-visit-date': todayDate,
+              ...(patientFullName
+                ? { 'x-patient-name': encodeURIComponent(patientFullName) }
+                : {}),
+              'content-type': uploadMime,
+            },
+            body: uploadBlob,
+          });
+          const data = await res.json();
+          if (!res.ok || !data?.status || !data?.payload?.attachment) {
+            throw new Error(data?.message || `فشل رفع ${file.name}`);
+          }
+          const att = data.payload.attachment;
+          uploadedToSave.push({
+            id: att.id,
+            fileName:
+              att.fileName ||
+              (patientFullName ? `${patientFullName} - ${todayDate}${uploadExt}` : uploadName),
+            originalFileName: file.name,
+            fileSize: att.fileSize || uploadBlob.size,
+            mimeType: att.mimeType || uploadMime,
+            url: att.url,
+            category: 'sonar',
+          });
+          uploadedSharingKeys.push(file.relPath || file.name);
+          sonarWatcher.markSeen(file.name);
+        } catch (err: any) {
+          toast.error(err?.message || `حدث خطأ أثناء حفظ ${file.name}`);
+        }
+      }
+
+      if (uploadedToSave.length > 0) {
+        const saveRes = await addPatientAttachmentsAction(patientId, uploadedToSave);
+        if (saveRes.status && saveRes.payload?.attachments) {
+          const newlyAdded: PatientAttachmentItem[] = saveRes.payload.attachments.map((a: any) => ({
+            id: String(a.id || a._id),
+            fileName: a.fileName,
+            originalFileName: a.originalFileName,
+            fileSize: Number(a.fileSize || 0),
+            mimeType: a.mimeType,
+            url: a.url,
+            category: a.category || 'sonar',
+            source: 'patient',
+            uploadedAt: a.uploadedAt ? new Date(a.uploadedAt).toISOString() : new Date().toISOString(),
+          }));
+          setLiveAttachments((prev) => [...newlyAdded, ...prev]);
+          toast.success(
+            newlyAdded.length === 1
+              ? `تم حفظ الصورة دائماً باسم "${newlyAdded[0].fileName}" ✓`
+              : `تم حفظ ${newlyAdded.length} ملفات دائماً باسم "${patientFullName}" ✓`
+          );
+          if (deleteAfterAttach && uploadedSharingKeys.length > 0) {
+            await sonarWatcher.deleteFilesFromSharing(uploadedSharingKeys);
+          }
+          router.refresh();
+        } else {
+          toast.error(saveRes.message || 'تم رفع الملف ولكن تعذر ربطه بملف المريض');
+        }
+      }
+    },
+    [patientId, patientFullName, router, sonarWatcher]
+  );
+
+  attachSonarFilesToPatientRef.current = handleAttachSonarFilesToPatient;
+
+  const handleUploadManualFilesToPatient = useCallback(
+    async (files: FileList) => {
+      if (!patientId || !files || files.length === 0) return;
+      setIsUploadingManual(true);
+      const todayDate = getClinicTodayDate();
+      const uploadedToSave: Array<{
+        id?: string;
+        fileName: string;
+        originalFileName?: string;
+        fileSize: number;
+        mimeType: string;
+        url: string;
+        category: string;
+      }> = [];
+
+      try {
+        for (const rawFile of Array.from(files)) {
+          let uploadBody: Blob = rawFile;
+          let uploadName = rawFile.name;
+          let uploadMime = rawFile.type || 'application/octet-stream';
+          const dotIdx = rawFile.name.lastIndexOf('.');
+          let fileExt = dotIdx >= 0 ? rawFile.name.slice(dotIdx) : '';
+          let isVideo =
+            rawFile.type.startsWith('video/') ||
+            /\.(mp4|webm|mov|avi|mkv|m4v)$/i.test(rawFile.name);
+
+          if (await isDicomBrowserFile(rawFile)) {
+            toast.info(`جاري تحويل ملف DICOM (${rawFile.name}) تلقائياً...`, { duration: 2500 });
+            const converted = await convertBrowserDicomFile(rawFile);
+            uploadBody = converted.blob;
+            uploadName = converted.fileName;
+            uploadMime = converted.mimeType;
+            fileExt = converted.ext;
+            isVideo = converted.kind === 'video';
+          }
+
+          if (!isVideo && !uploadMime.includes('pdf')) {
+            const compressed = await compressImageBlobToJpegIfNeeded(
+              uploadBody,
+              uploadName,
+              uploadMime,
+              fileExt
+            );
+            uploadBody = compressed.blob;
+            uploadName = compressed.fileName;
+            uploadMime = compressed.mimeType;
+            fileExt = compressed.ext;
+          }
+
+          const res = await fetch('/api/attachments/upload-stream', {
+            method: 'POST',
+            headers: {
+              'x-file-name': encodeURIComponent(uploadName),
+              'x-file-category': 'sonar',
+              'x-visit-date': todayDate,
+              ...(patientFullName
+                ? { 'x-patient-name': encodeURIComponent(patientFullName) }
+                : {}),
+              'content-type': uploadMime,
+            },
+            body: uploadBody,
+          });
+          const data = await res.json();
+          if (res.ok && data?.status && data?.payload?.attachment) {
+            const att = data.payload.attachment;
+            uploadedToSave.push({
+              id: att.id,
+              fileName:
+                att.fileName ||
+                (patientFullName ? `${patientFullName} - ${todayDate}${fileExt}` : uploadName),
+              originalFileName: rawFile.name,
+              fileSize: att.fileSize || uploadBody.size,
+              mimeType: att.mimeType || uploadMime,
+              url: att.url,
+              category: 'sonar',
+            });
+          } else {
+            toast.error(data?.message || `فشل رفع ${rawFile.name}`);
+          }
+        }
+
+        if (uploadedToSave.length > 0) {
+          const saveRes = await addPatientAttachmentsAction(patientId, uploadedToSave);
+          if (saveRes.status && saveRes.payload?.attachments) {
+            const newlyAdded: PatientAttachmentItem[] = saveRes.payload.attachments.map((a: any) => ({
+              id: String(a.id || a._id),
+              fileName: a.fileName,
+              originalFileName: a.originalFileName,
+              fileSize: Number(a.fileSize || 0),
+              mimeType: a.mimeType,
+              url: a.url,
+              category: a.category || 'sonar',
+              source: 'patient',
+              uploadedAt: a.uploadedAt ? new Date(a.uploadedAt).toISOString() : new Date().toISOString(),
+            }));
+            setLiveAttachments((prev) => [...newlyAdded, ...prev]);
+            toast.success(
+              newlyAdded.length === 1
+                ? `تم حفظ الملف دائماً باسم "${newlyAdded[0].fileName}" ✓`
+                : `تم حفظ ${newlyAdded.length} ملفات دائماً باسم المريض ✓`
+            );
+            router.refresh();
+          }
+        }
+      } catch (err: any) {
+        toast.error(err?.message || 'حدث خطأ أثناء رفع الملف');
+      } finally {
+        setIsUploadingManual(false);
+      }
+    },
+    [patientId, patientFullName, router]
+  );
+
+  const handleDeletePatientAttachment = useCallback(
+    async (attachmentId: string) => {
+      if (!patientId) return;
+      const res = await deletePatientAttachmentAction(patientId, attachmentId);
+      if (res.status) {
+        setLiveAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+        toast.success('تم حذف المرفق من ملف المريض ✓');
+        router.refresh();
+      } else {
+        toast.error(res.message || 'تعذر حذف المرفق');
+      }
+    },
+    [patientId, router]
+  );
 
   // تعيين عنوان النافذة والـ Header العلوي باسم المريض لضمان وضوح النافذة المنفصلة للطبيب
   useEffect(() => {
@@ -168,8 +476,8 @@ export function PatientProfileView({ details }: PatientProfileViewProps) {
     {
       id: 'attachments',
       label: tr(
-        `المرفقات (${details.attachments?.length || 0})`,
-        `Attachments (${details.attachments?.length || 0})`
+        `المرفقات (${liveAttachments.length})`,
+        `Attachments (${liveAttachments.length})`
       ),
     },
     { id: 'notes', label: tr('ملاحظات', 'Notes') },
@@ -261,7 +569,16 @@ export function PatientProfileView({ details }: PatientProfileViewProps) {
         <div className="lg:col-span-4 space-y-5">
           <PatientPersonalInfoCard details={details} />
           <PatientMedicalHistoryCard details={details} />
-          <PatientAttachmentsCard details={details} />
+          <PatientAttachmentsCard
+            details={details}
+            attachments={liveAttachments}
+            onOpenSonarGallery={
+              sonarWatcher.isElectronAvailable
+                ? () => setIsSonarGalleryOpen(true)
+                : undefined
+            }
+            sonarFilesCount={sonarWatcher.state.files.length}
+          />
         </div>
 
         {/* العمود الأيسر (التبويبات وجدول الزيارات والملاحظات) */}
@@ -466,7 +783,19 @@ export function PatientProfileView({ details }: PatientProfileViewProps) {
               )}
 
               {activeTab === 'attachments' && (
-                <PatientAttachmentsTab details={details} />
+                <PatientAttachmentsTab
+                  details={details}
+                  attachments={liveAttachments}
+                  onOpenSonarGallery={
+                    sonarWatcher.isElectronAvailable
+                      ? () => setIsSonarGalleryOpen(true)
+                      : undefined
+                  }
+                  sonarFilesCount={sonarWatcher.state.files.length}
+                  onUploadManualFiles={handleUploadManualFilesToPatient}
+                  isUploadingManual={isUploadingManual}
+                  onDeleteAttachment={handleDeletePatientAttachment}
+                />
               )}
 
               {activeTab === 'notes' && (
@@ -507,6 +836,25 @@ export function PatientProfileView({ details }: PatientProfileViewProps) {
         onClose={() => setIsEditOpen(false)}
         patient={patientAsItem}
       />
+
+      {/* معرض مجلد السونار (Sharing) لاختيار وحفظ الصور باسم المريض */}
+      {sonarWatcher.isElectronAvailable && (
+        <SonarSharingGalleryModal
+          open={isSonarGalleryOpen}
+          onClose={() => setIsSonarGalleryOpen(false)}
+          patientName={patientFullName}
+          visitDate={getClinicTodayDate()}
+          alreadyAttachedKeys={attachedSonarKeySet}
+          watchState={sonarWatcher.state}
+          isLoading={sonarWatcher.isLoading}
+          onRefresh={sonarWatcher.refreshState}
+          onSelectFolder={sonarWatcher.selectFolder}
+          onOpenFolder={sonarWatcher.openFolderInExplorer}
+          onAttachFiles={handleAttachSonarFilesToPatient}
+          onDeleteFiles={sonarWatcher.deleteFilesFromSharing}
+          onCleanupOld={sonarWatcher.cleanupOldSharingFiles}
+        />
+      )}
     </div>
 
       {/* مودال معاينة وطباعة الروشتة الطبية مباشرة دون مغادرة الصفحة */}

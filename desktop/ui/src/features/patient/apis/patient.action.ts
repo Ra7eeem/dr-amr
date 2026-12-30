@@ -221,3 +221,115 @@ export async function archivePatientAction(id: string): Promise<ApiResponse<null
     };
   }
 }
+
+/**
+ * إضافة مرفقات (صور/فيديوهات سونار أو أشعة) مباشرة إلى ملف المريض
+ */
+export async function addPatientAttachmentsAction(
+  patientId: string,
+  attachments: Array<{
+    id?: string;
+    fileName: string;
+    originalFileName?: string;
+    fileSize?: number;
+    mimeType: string;
+    url: string;
+    category?: string;
+    notes?: string;
+  }>,
+): Promise<ApiResponse<{ attachments: any[] }>> {
+  const token = await getNextAuthToken();
+
+  if (!token?.accessToken) {
+    return RESPONSES.unauthorized;
+  }
+
+  try {
+    const res = await fetch(`${process.env.API_URL}/patients/${patientId}/attachments`, {
+      method: 'POST',
+      headers: {
+        ...HEADERS.JsonBody,
+        ...HEADERS.authorize(token.accessToken),
+      },
+      body: JSON.stringify({ attachments }),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || !data.status) {
+      return {
+        status: false,
+        code: data.code || res.status,
+        message: data.message || 'فشل حفظ المرفقات في ملف المريض',
+      };
+    }
+
+    revalidateTag(`patient-${patientId}`, 'max');
+    revalidatePath(`/dashboard/patients/${patientId}`);
+    revalidatePath(`/dashboard/view-patients/${patientId}`);
+
+    return data;
+  } catch (err) {
+    console.error('Error adding patient attachments:', err);
+    return {
+      status: false,
+      code: 500,
+      message: 'فشل الاتصال بالخادم أثناء حفظ المرفقات',
+    };
+  }
+}
+
+/**
+ * حذف مرفق مباشر من ملف المريض
+ */
+export async function deletePatientAttachmentAction(
+  patientId: string,
+  attachmentId: string,
+): Promise<ApiResponse<null>> {
+  const token = await getNextAuthToken();
+
+  if (!token?.accessToken) {
+    return RESPONSES.unauthorized;
+  }
+
+  try {
+    const res = await fetch(
+      `${process.env.API_URL}/patients/${patientId}/attachments/${encodeURIComponent(attachmentId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          ...HEADERS.JsonBody,
+          ...HEADERS.authorize(token.accessToken),
+        },
+      },
+    );
+
+    const data = await res.json();
+
+    if (!res.ok || !data.status) {
+      return {
+        status: false,
+        code: data.code || res.status,
+        message: data.message || 'فشل حذف المرفق من ملف المريض',
+      };
+    }
+
+    revalidateTag(`patient-${patientId}`, 'max');
+    revalidatePath(`/dashboard/patients/${patientId}`);
+    revalidatePath(`/dashboard/view-patients/${patientId}`);
+
+    return {
+      status: true,
+      code: 200,
+      message: 'تم حذف المرفق بنجاح',
+      payload: null as any,
+    };
+  } catch (err) {
+    console.error('Error deleting patient attachment:', err);
+    return {
+      status: false,
+      code: 500,
+      message: 'فشل الاتصال بالخادم أثناء حذف المرفق',
+    };
+  }
+}

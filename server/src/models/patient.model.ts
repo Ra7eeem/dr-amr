@@ -2,6 +2,18 @@ import mongoose, { Schema, Document } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 import { transformOptions } from './base';
 
+export interface IPatientAttachment {
+  id: string;
+  fileName: string;
+  originalFileName?: string;
+  fileSize: number;
+  mimeType: string;
+  url: string;
+  category?: string;
+  notes?: string;
+  uploadedAt: Date;
+}
+
 export interface IPatient extends Document {
   id: string;
   fileNumber?: string;
@@ -19,6 +31,7 @@ export interface IPatient extends Document {
   chronicConditions: string[];
   generalNotes?: string;
   masterExamination?: Record<string, any>;
+  attachments?: IPatientAttachment[];
   createdById: string;
   isArchived?: boolean;
   archivedAt?: Date;
@@ -49,6 +62,19 @@ const PatientSchema = new Schema(
     chronicConditions: { type: [String], default: [] },
     generalNotes: { type: String },
     masterExamination: { type: Schema.Types.Mixed, default: {} },
+    attachments: [
+      {
+        id: { type: String, default: uuidv4 },
+        fileName: { type: String, required: true },
+        originalFileName: { type: String },
+        fileSize: { type: Number, default: 0 },
+        mimeType: { type: String, required: true },
+        url: { type: String, required: true },
+        category: { type: String, default: 'sonar' },
+        notes: { type: String },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+    ],
     createdById: { type: String, required: true },
     isArchived: { type: Boolean, default: false },
     archivedAt: { type: Date },
