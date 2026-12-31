@@ -90,11 +90,29 @@ export function ExamPdfShareModal({
   );
 
   const handleShareChannel = async (channel: 'whatsapp' | 'telegram') => {
+    const cleanTarget = recipientPhone.trim();
+    const digitsOnly = cleanTarget.replace(/[^\d]/g, '').replace(/^00/, '');
+    const waPhone =
+      digitsOnly.startsWith('01') && digitsOnly.length === 11
+        ? `2${digitsOnly}`
+        : digitsOnly.startsWith('1') && digitsOnly.length === 10
+        ? `20${digitsOnly}`
+        : digitsOnly.length >= 7
+        ? digitsOnly
+        : '';
+    const fallbackUrl =
+      channel === 'whatsapp'
+        ? waPhone
+          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(defaultShareMessage)}`
+          : 'https://web.whatsapp.com/'
+        : cleanTarget.startsWith('@') && cleanTarget.length > 2
+        ? `https://t.me/${cleanTarget.slice(1).replace(/[^\w]/g, '')}`
+        : waPhone
+        ? `https://t.me/+${waPhone}`
+        : 'https://web.telegram.org/';
+
     if (!electronApi?.pdfShareExternal) {
-      window.open(
-        channel === 'whatsapp' ? 'https://web.whatsapp.com' : 'https://web.telegram.org',
-        '_blank'
-      );
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
       return;
     }
     setBusyAction(channel);
@@ -102,7 +120,7 @@ export function ExamPdfShareModal({
       const res = await electronApi.pdfShareExternal({
         channel,
         filePath: pdfInfo.filePath,
-        phone: recipientPhone.trim() || undefined,
+        phone: cleanTarget || undefined,
         message: defaultShareMessage,
       });
       if (res?.success) {
@@ -120,10 +138,16 @@ export function ExamPdfShareModal({
           { duration: 7500 }
         );
       } else {
-        toast.error(
-          res?.error || tr('تعذر فتح التطبيق، يمكنك فتح المجلد وسحب الملف مباشرة', 'Could not launch app')
+        window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+        toast.info(
+          tr(
+            'تم فتح الرابط في المتصفح — اضغط Ctrl+V أو اسحب الملف من المجلد لإرساله',
+            'Opened in browser — press Ctrl+V or drag the PDF file from the folder'
+          )
         );
       }
+    } catch {
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
     } finally {
       setBusyAction(null);
     }

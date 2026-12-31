@@ -1,9 +1,8 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/auth';
+import { getCachedSession } from '@/auth';
 import { AdminDashboardView } from '@/features/dashboard';
 
 export default async function AdminPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedSession();
   if (session?.user?.role?.toUpperCase() !== 'ADMIN') {
     return null;
   }

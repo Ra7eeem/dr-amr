@@ -1237,43 +1237,32 @@ ipcMain.handle(
 
       if (options?.channel === 'whatsapp') {
         const cleanPhone = normalizePhoneForWhatsApp(options?.phone);
-        if (cleanPhone) {
-          const url = `https://wa.me/${cleanPhone}${encodedMsg ? `?text=${encodedMsg}` : ''}`;
-          await shell.openExternal(url);
-        } else {
-          try {
-            await shell.openExternal(
-              `whatsapp://send${encodedMsg ? `?text=${encodedMsg}` : ''}`
-            );
-          } catch {
-            await shell.openExternal('https://web.whatsapp.com');
-          }
-        }
-        return { success: true, copiedToClipboard };
+        const targetUrl = cleanPhone
+          ? `https://wa.me/${cleanPhone}${encodedMsg ? `?text=${encodedMsg}` : ''}`
+          : 'https://web.whatsapp.com/';
+        await shell.openExternal(targetUrl);
+        return { success: true, copiedToClipboard, url: targetUrl };
       }
 
       if (options?.channel === 'telegram') {
         const rawTarget = String(options?.phone || '').trim();
+        let targetUrl = 'https://web.telegram.org/';
         if (rawTarget.startsWith('@') && rawTarget.length > 2) {
           const handle = rawTarget.slice(1).replace(/[^\w]/g, '');
-          await shell.openExternal(`https://t.me/${handle}`);
+          targetUrl = `https://t.me/${handle}`;
         } else {
           const cleanPhone = normalizePhoneForWhatsApp(rawTarget);
           if (cleanPhone) {
-            await shell.openExternal(`https://t.me/+${cleanPhone}`);
-          } else {
-            try {
-              await shell.openExternal('tg://');
-            } catch {
-              await shell.openExternal('https://web.telegram.org');
-            }
+            targetUrl = `https://t.me/+${cleanPhone}`;
           }
         }
-        return { success: true, copiedToClipboard };
+        await shell.openExternal(targetUrl);
+        return { success: true, copiedToClipboard, url: targetUrl };
       }
 
       return { success: false, copiedToClipboard, error: 'Unsupported channel' };
     } catch (err: any) {
+      appLog(`❌ [PDF-SHARE] Failed opening ${options?.channel}: ${err?.message || err}`);
       return { success: false, copiedToClipboard: false, error: err?.message || String(err) };
     }
   }

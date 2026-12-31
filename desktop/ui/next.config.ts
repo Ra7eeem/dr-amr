@@ -11,10 +11,10 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
-    // تفعيل كاش التنقل بين الصفحات في المتصفح (20 ثانية) لتسريع الانتقال الفوري بين التبويبات؛ ويتجدد فوراً عبر Socket.IO و router.refresh
+    // تفعيل كاش التنقل بين الصفحات في المتصفح (3 دقائق) لتسريع الانتقال الفوري؛ ويتجدد فوراً عبر Socket.IO و router.refresh
     staleTimes: {
-      dynamic: 20,
-      static: 180,
+      dynamic: 180,
+      static: 300,
     },
   },
   reactCompiler: true,

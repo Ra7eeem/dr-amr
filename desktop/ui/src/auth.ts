@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import { getServerSession } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import type { NextAuthOptions } from "next-auth/";
 import { loginAction } from './features/auth/apis/auth.action';
@@ -69,3 +71,5 @@ export const authOptions: NextAuthOptions = {
     error: '/auth/login',
   },
 };
+
+export const getCachedSession = cache(() => getServerSession(authOptions));

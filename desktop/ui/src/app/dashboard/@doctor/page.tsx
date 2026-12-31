@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/auth';
+import { getCachedSession } from '@/auth';
 import { DoctorDashboardView, DoctorDashboardSkeleton } from '@/features/dashboard';
 import { DoctorQueueErrorCard } from '@/features/dashboard/components/doctor-queue-error-card';
 import {
@@ -78,7 +77,7 @@ async function DoctorDashboardData({ searchParams }: DoctorPageProps) {
 }
 
 export default async function DoctorPage({ searchParams }: DoctorPageProps) {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedSession();
   if (session?.user?.role?.toUpperCase() !== 'DOCTOR') {
     return null;
   }

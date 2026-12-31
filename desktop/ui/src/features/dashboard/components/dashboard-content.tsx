@@ -1,7 +1,5 @@
-import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
-
-import { authOptions } from "@/auth";
+import { getCachedSession } from "@/auth";
 
 import {
   DashboardLayoutClient,
@@ -21,7 +19,7 @@ export default async function DashboardContent({
   doctor,
   receptionist,
 }: DashboardContentProps) {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedSession();
 
   // المستخدم غير مسجل دخول
   if (!session?.user) {
